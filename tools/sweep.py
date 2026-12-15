@@ -1,0 +1,68 @@
+"""Sweep results: coverage matrix (scenarios x faults x outcomes), metric distributions and the sweep verdict."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+OUTCOMES = ("success", "safe_abort", "failure", "error")
+METRICS = ("peak_push_n", "insertion_time_s", "final_position_error_mm", "misalignment_deg", "tracking_rms_mm",
+           "tracking_max_mm")
+
+
+def load(out_dir) -> list[dict]:
+    """Every summary.json under out_dir."""
+    return [json.loads(p.read_text()) for p in sorted(Path(out_dir).glob("*/*/summary.json"))]
+
+
+def run_ok(s) -> bool:
+    """Every check but the push limit (judged on the 95th percentile), clean exits and a matching repeat."""
+    checks = [ok for key, ok in s.get("checks", {}).items() if key != "max_push_n"]
+    clean = "error" not in s and s.get("sim_exit") == 0 and s.get("robot_exit") == 0
+    return clean and all(checks) and s.get("deterministic", True)
+
+
+def distribution(values) -> dict:
+    values = [v for v in values if v is not None]
+    if not values:
+        return {"n": 0, "median": None, "p95": None, "max": None}
+    return {"n": len(values), "median": float(np.median(values)), "p95": float(np.percentile(values, 95)),
+            "max": float(max(values))}
+
+
+def analyse(summaries) -> dict:
+    """Coverage rows, distributions per scenario and metric, and a verdict per scenario."""
+    coverage, distributions, scenarios = {}, {}, {}
+    for s in summaries:
+        key = (s["scenario"], "+".join(s.get("faults", [])) or "none")
+        row = coverage.setdefault(key, {"scenario": key[0], "faults": key[1], **{o: 0 for o in OUTCOMES}})
+        row[s.get("outcome", "error") if "error" not in s else "error"] += 1
+    for name in sorted({s["scenario"] for s in summaries}):
+        runs = [s for s in summaries if s["scenario"] == name]
+        distributions[name] = {m: distribution(s.get("metrics", {}).get(m) for s in runs) for m in METRICS}
+        failed = sorted(s["seed"] for s in runs if not run_ok(s))
+        limit = runs[0].get("criteria", {}).get("max_push_n")
+        p95 = distributions[name]["peak_push_n"]["p95"]
+        push_ok = limit is None or (p95 is not None and p95 <= limit)
+        scenarios[name] = {"runs": len(runs), "failed_seeds": failed, "push_p95_n": p95, "push_limit_n": limit,
+                           "passed": not failed and push_ok}
+    return {"coverage": list(coverage.values()), "distributions": distributions, "scenarios": scenarios,
+            "passed": all(s["passed"] for s in scenarios.values())}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path, help="folder with <scenario>/<seed>/summary.json")
+    args = parser.parse_args(argv)
+    result = analyse(load(args.out))
+    (args.out / "sweep.json").write_text(json.dumps(result, indent=2) + "\n")
+    for name, s in result["scenarios"].items():
+        print(f"{name}: {s['runs']} runs, failed seeds {s['failed_seeds']}, push p95 {s['push_p95_n']}, "
+              f"{'pass' if s['passed'] else 'FAIL'}")
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

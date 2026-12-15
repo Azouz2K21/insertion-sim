@@ -44,16 +44,24 @@ def misalignment_deg(truth) -> float:
     return math.degrees(math.acos(min(c, 1.0)))
 
 
+def state_lookup(records):
+    """Function from a sim time (ns) to the controller state of the last command received by then."""
+    commands = [r for r in records if r.channel == "/bus/command"]
+    times = [r.log_time for r in commands]
+
+    def state(t_ns):
+        i = bisect.bisect_right(times, t_ns) - 1
+        return commands[i].msg.status.state if i >= 0 else ""
+
+    return state
+
+
 def evaluate(records, criteria) -> dict:
     """Outcome, metrics and one check per criterion."""
     run = runlog.by_channel(records, "/run")[0]
     truths = runlog.by_channel(records, "/truth")
     commands = [r for r in records if r.channel == "/bus/command"]
-    times = [r.log_time for r in commands]
-
-    def state(truth):
-        i = bisect.bisect_right(times, truth.sim_time_ns) - 1
-        return commands[i].msg.status.state if i >= 0 else ""
+    state = state_lookup(records)
 
     def seated(truth):
         return truth.insertion_depth_m >= run.seat_depth_m - SEATED_TOLERANCE_MM / 1000
@@ -62,7 +70,7 @@ def evaluate(records, criteria) -> dict:
     seated_at = None
     if insert_start is not None:
         seated_at = next((t.sim_time_ns for t in truths if t.sim_time_ns >= insert_start and seated(t)), None)
-    tracking = [lateral_m(t) * 1000 for t in truths if state(t) in ("Align", "Insert")]
+    tracking = [lateral_m(t) * 1000 for t in truths if state(t.sim_time_ns) in ("Align", "Insert")]
     last = truths[-1]
     metrics = {
         "peak_push_n": max(t.axial_force_n for t in truths),

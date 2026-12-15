@@ -1,12 +1,15 @@
 """Reads a run's MCAP file into decoded protobuf messages in sim-time order."""
 
+import math
 import sys
+import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
 from mcap.reader import make_reader
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "gen"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "gen"))
 from insertion.v1 import hal_pb2 as pb  # noqa: E402
 
 TYPES = {
@@ -37,3 +40,9 @@ def read(path) -> list[Record]:
 def by_channel(records: list[Record], channel: str) -> list:
     """The messages of one channel, in order."""
     return [r.msg for r in records if r.channel == channel]
+
+
+def counts_per_rad() -> float:
+    """Encoder resolution from models/robot.toml."""
+    with open(ROOT / "models" / "robot.toml", "rb") as f:
+        return tomllib.load(f)["encoders"]["counts_per_rev"] / (2 * math.pi)

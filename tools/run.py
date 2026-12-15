@@ -101,7 +101,7 @@ def run_scenario(scenario: Path, seed: int, args, pool: PortPool) -> dict:
     port = pool.acquire()
     try:
         summary = {"scenario": spec.get("name", scenario.stem), "seed": seed, "port": port,
-                   "faults": [f["kind"] for f in spec.get("faults", [])]}
+                   "faults": [f["kind"] for f in spec.get("faults", [])], "criteria": spec.get("criteria", {})}
         summary.update(run_once(scenario, seed, folder / "run.mcap", args, port))
         records = runlog.read(folder / "run.mcap")
         summary["sim_time_s"] = max(r.log_time for r in records) / 1e9

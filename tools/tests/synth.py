@@ -6,10 +6,11 @@ import numpy as np
 from mcap.writer import CompressionType
 from mcap_protobuf.writer import Writer
 
+import runlog
 from runlog import pb
 
 PERIOD_S = 0.002
-COUNTS_PER_RAD = 2**20 / (2 * math.pi)
+COUNTS_PER_RAD = runlog.counts_per_rad()
 SOCKET = np.array([0.80, 0.00, 0.40])
 SOCKET_AXIS = np.array([0.0, 0.0, 1.0])
 # (axis, amplitude_mm, frequency_hz, phase_deg), the nominal scenario's breathing and heartbeat
