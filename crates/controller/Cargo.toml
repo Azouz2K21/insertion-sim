@@ -1,0 +1,13 @@
+[package]
+name = "controller"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Insertion controller: state machine, kinematics, fault detection; no I/O"
+
+[dependencies]
+hal = { path = "../hal" }
+nalgebra = "0.34"
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"

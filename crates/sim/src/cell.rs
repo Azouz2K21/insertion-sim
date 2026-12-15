@@ -348,6 +348,15 @@ mod tests {
     }
 
     #[test]
+    fn wrench_is_the_force_the_arm_applies_to_the_tool() {
+        let mut c = cell();
+        c.step(0.0, &c.holding_torque());
+        let (w, r) = (c.wrench(), c.tip().rotation);
+        let up: f64 = (0..3).map(|j| r[6 + j] * w[j]).sum();
+        assert!((up - 6.33 * 9.81).abs() < 0.5, "{up}");
+    }
+
+    #[test]
     fn held_payload_feels_only_its_weight() {
         let mut c = cell();
         c.step(0.0, &c.holding_torque());
