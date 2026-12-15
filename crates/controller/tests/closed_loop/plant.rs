@@ -182,8 +182,7 @@ pub struct Outcome {
 /// Run the controller against the plant until it finishes or `seconds` pass; `inject` may alter each frame.
 pub fn run(plant: &mut Plant, seconds: f64, mut inject: impl FnMut(&mut Inputs, Duration)) -> Outcome {
     let mut controller = Controller::new(&plant.config);
-    let mut command = controller.command();
-    let mut status = ControllerStatus::default();
+    let (mut command, mut status) = controller.output();
     let mut insert_s = 0.0;
     while plant.now.as_secs_f64() < seconds && !controller.finished(plant.now) {
         let mut inputs = plant.cycle(&command, controller.state());

@@ -95,9 +95,9 @@ impl Controller {
         self.state
     }
 
-    /// Command to send before the first frame: hold still, drives on.
-    pub fn command(&self) -> MotorCommand {
-        self.command
+    /// Last output; before the first step: hold still with the drives on.
+    pub fn output(&self) -> (MotorCommand, ControllerStatus) {
+        (self.command, self.status.clone())
     }
 
     /// True once Done or SafeStop has held for `end_hold_s`.
