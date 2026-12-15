@@ -1,0 +1,45 @@
+{
+  "scenario": "nominal",
+  "seed": 1,
+  "port": 8300,
+  "faults": [],
+  "criteria": {
+    "outcome": "success",
+    "expected_fault": "",
+    "max_push_n": 136.0,
+    "max_insert_time_s": 7.5,
+    "max_final_position_error_mm": 0.5,
+    "max_misalignment_deg": 1.0,
+    "max_tracking_rms_mm": 1.0,
+    "max_tracking_max_mm": 2.0
+  },
+  "wall_time_s": 0.8439999995753169,
+  "sim_exit": 0,
+  "robot_exit": 0,
+  "sim_time_s": 7.24,
+  "real_time_factor": 8.57819905644907,
+  "hash": "471869bc9a5d56a3cff75f76beb43e188f676dcfbd0f3b164517394fc3ce3b62",
+  "outcome": "success",
+  "final_state": "Done",
+  "fault": "",
+  "metrics": {
+    "peak_push_n": 36.89516236945084,
+    "insertion_time_s": 4.342,
+    "final_position_error_mm": 0.18026283851045805,
+    "misalignment_deg": 0.004044102175317157,
+    "tracking_rms_mm": 0.16351740052706576,
+    "tracking_max_mm": 0.4491988863724013
+  },
+  "checks": {
+    "outcome": true,
+    "max_push_n": true,
+    "max_insert_time_s": true,
+    "max_final_position_error_mm": true,
+    "max_misalignment_deg": true,
+    "max_tracking_rms_mm": true,
+    "max_tracking_max_mm": true
+  },
+  "passed": true,
+  "hash_repeat": "471869bc9a5d56a3cff75f76beb43e188f676dcfbd0f3b164517394fc3ce3b62",
+  "deterministic": true
+}

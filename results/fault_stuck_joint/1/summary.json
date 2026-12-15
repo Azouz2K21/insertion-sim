@@ -1,0 +1,42 @@
+{
+  "scenario": "fault_stuck_joint",
+  "seed": 1,
+  "port": 8301,
+  "faults": [
+    "stuck_joint"
+  ],
+  "criteria": {
+    "outcome": "safe_abort",
+    "expected_fault": "stuck_joint",
+    "max_push_n": 136.0,
+    "max_insert_time_s": 7.5,
+    "max_final_position_error_mm": 0.5,
+    "max_misalignment_deg": 1.0,
+    "max_tracking_rms_mm": 1.0,
+    "max_tracking_max_mm": 2.0
+  },
+  "wall_time_s": 0.6569999996572733,
+  "sim_exit": 0,
+  "robot_exit": 0,
+  "sim_time_s": 4.378,
+  "real_time_factor": 6.663622530112331,
+  "hash": "781866fe364cba6e842d7487bb83c778962fea13f3bd89d71adcdc435deb9f61",
+  "outcome": "safe_abort",
+  "final_state": "SafeStop",
+  "fault": "stuck_joint",
+  "metrics": {
+    "peak_push_n": 46.28107624712423,
+    "insertion_time_s": null,
+    "final_position_error_mm": 207.47841318681301,
+    "misalignment_deg": 0.08866310736375066,
+    "tracking_rms_mm": 0.21096819689560828,
+    "tracking_max_mm": 0.4491988863724013
+  },
+  "checks": {
+    "outcome": true,
+    "max_push_n": true
+  },
+  "passed": true,
+  "hash_repeat": "781866fe364cba6e842d7487bb83c778962fea13f3bd89d71adcdc435deb9f61",
+  "deterministic": true
+}

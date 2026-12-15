@@ -322,13 +322,13 @@
           "REPO_MAPPING:rules_rust+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_rust+,rules_cc rules_cc+",
           "REPO_MAPPING:rules_rust+,rules_rust rules_rust+",
-          "FILE:@@//Cargo.lock 6e33b0634f5f56ded9937b3192f11adbe8f6d1ec2a30c08d77f62e2590cfcdea",
+          "FILE:@@//Cargo.lock 1e697c7daa8161ad9ccd0fe2afdd5db5c03f0b4275619ba7730bde8bcc98cf9b",
           "FILE:@@//Cargo.toml be13db1ed3b1ed2bbcf89fb5613e285b1412e8595ce975a1d28cac13bf885b5a",
           "FILE:@@//crates/controller/Cargo.toml b5a36676316f144c498d4853aa14281b1a5abc21d1a48f6f63af223fd4c90a49",
           "FILE:@@//crates/hal/Cargo.toml 545f932152570cb47975edf925e5cb2a8f928b2d0751e2ee1984b5bc0a7c245f",
           "FILE:@@//crates/proto/Cargo.toml 8fcc79e3b89f2578075b900ff8afa4a026f90b725d2190fdd4aa4f48ed724ffa",
           "FILE:@@//crates/robot/Cargo.toml 9040498470bb520f10aee9e44efc65ddc45ea8d134fbf21b7d4261e70fb9a4be",
-          "FILE:@@//crates/sim/Cargo.toml d467f82ec7d2557a20c5b62197b5a58cd786b1a8a1eff8234944ef57fcf98740"
+          "FILE:@@//crates/sim/Cargo.toml 190bba18215ecc68c3b3722f434140fdedf721527972d93a5622f5bd7b1978e9"
         ],
         "generatedRepoSpecs": {
           "crates": {
