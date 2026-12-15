@@ -145,11 +145,11 @@ mod tests {
     }
 
     #[test]
-    fn tip_is_the_tool_offset_along_the_flange_z_axis() {
+    fn tip_is_the_tool_offset_in_the_flange_frame() {
         let tip = arm().tip(&[0.0; JOINTS]);
         assert_near(
             tip.translation.vector,
-            Vector3::new(-1.18425, -0.3907, 0.06085),
+            Vector3::new(-1.18375, -0.6792, 0.06085),
             1e-9,
         );
     }
