@@ -89,4 +89,5 @@ message RunInfo {
   double control_period_s = 5;
   string sim_version = 6;
   string mujoco_version = 7;
+  double seat_depth_m = 8;             // insertion depth of the seat point: the plug is seated there
 }
