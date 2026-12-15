@@ -2,6 +2,7 @@ load("@crates//:defs.bzl", "all_crate_deps")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 # build.rs only links MuJoCo from MUJOCO_DIR, so Bazel links @mujoco instead and skips it.
+# -ldylib=mujoco records the library in the rlib, as build.rs does, so it links after the sim code.
 # A relative CARGO_MANIFEST_DIR holds at compile time (exec root) and in the test runfiles.
 rust_library(
     name = "sim",
@@ -13,6 +14,7 @@ rust_library(
     link_deps = ["@mujoco"],
     proc_macro_deps = all_crate_deps(proc_macro = True),
     rustc_env = {"CARGO_MANIFEST_DIR": "crates/sim"},
+    rustc_flags = ["-ldylib=mujoco"],
     version = "0.1.0",
     visibility = ["//visibility:public"],
     deps = all_crate_deps(normal = True) + ["//crates/proto"],

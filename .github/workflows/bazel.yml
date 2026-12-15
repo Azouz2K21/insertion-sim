@@ -24,8 +24,10 @@ jobs:
           external-cache: true
       - run: bazel build //...
       - run: bazel test //...
+      - name: MODULE.bazel.lock is up to date
+        run: git diff --exit-code --stat MODULE.bazel.lock
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: failure()
         with:
           name: module-lock
           path: MODULE.bazel.lock
