@@ -1,0 +1,116 @@
+"""Metrics and pass/fail of one run, from its MCAP and its scenario's [criteria]."""
+
+import argparse
+import bisect
+import json
+import math
+import sys
+import tomllib
+
+import numpy as np
+
+import runlog
+
+SEATED_TOLERANCE_MM = 0.5  # seated: insertion depth within this of the seat depth
+REST_SPEED_RAD_S = 0.01  # at rest: every joint slower than this
+ABORT_FORCE_N = 5.0  # safe abort: axial force under this at the end
+LIMITS = {
+    "max_push_n": "peak_push_n",
+    "max_insert_time_s": "insertion_time_s",
+    "max_final_position_error_mm": "final_position_error_mm",
+    "max_misalignment_deg": "misalignment_deg",
+    "max_tracking_rms_mm": "tracking_rms_mm",
+    "max_tracking_max_mm": "tracking_max_mm",
+}
+ABORT_LIMITS = ("max_push_n",)  # the only limits that apply to a safe_abort scenario
+
+
+def z_axis(quat_wxyz) -> np.ndarray:
+    """Third column of the rotation matrix: the plug axis of the tool pose, the socket axis of the socket pose."""
+    w, x, y, z = quat_wxyz
+    return np.array([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)])
+
+
+def lateral_m(truth) -> float:
+    """Distance from the plug tip to the socket axis line."""
+    axis = z_axis(truth.socket_pose[3:])
+    d = np.array(truth.tool_pose[:3]) - np.array(truth.socket_pose[:3])
+    return float(np.linalg.norm(d - d.dot(axis) * axis))
+
+
+def misalignment_deg(truth) -> float:
+    """Angle between the plug axis and the socket axis, whichever way each points."""
+    c = abs(float(z_axis(truth.tool_pose[3:]).dot(z_axis(truth.socket_pose[3:]))))
+    return math.degrees(math.acos(min(c, 1.0)))
+
+
+def evaluate(records, criteria) -> dict:
+    """Outcome, metrics and one check per criterion."""
+    run = runlog.by_channel(records, "/run")[0]
+    truths = runlog.by_channel(records, "/truth")
+    commands = [r for r in records if r.channel == "/bus/command"]
+    times = [r.log_time for r in commands]
+
+    def state(truth):
+        i = bisect.bisect_right(times, truth.sim_time_ns) - 1
+        return commands[i].msg.status.state if i >= 0 else ""
+
+    def seated(truth):
+        return truth.insertion_depth_m >= run.seat_depth_m - SEATED_TOLERANCE_MM / 1000
+
+    insert_start = next((r.log_time for r in commands if r.msg.status.state == "Insert"), None)
+    seated_at = None
+    if insert_start is not None:
+        seated_at = next((t.sim_time_ns for t in truths if t.sim_time_ns >= insert_start and seated(t)), None)
+    tracking = [lateral_m(t) * 1000 for t in truths if state(t) in ("Align", "Insert")]
+    last = truths[-1]
+    metrics = {
+        "peak_push_n": max(t.axial_force_n for t in truths),
+        "insertion_time_s": (seated_at - insert_start) / 1e9 if seated_at is not None else None,
+        "final_position_error_mm": math.hypot(last.insertion_depth_m - run.seat_depth_m, lateral_m(last)) * 1000,
+        "misalignment_deg": misalignment_deg(last),
+        "tracking_rms_mm": math.sqrt(sum(e * e for e in tracking) / len(tracking)) if tracking else None,
+        "tracking_max_mm": max(tracking) if tracking else None,
+    }
+    final = commands[-1].msg.status
+    expected = criteria.get("expected_fault", "")
+    named = final.fault == expected if expected else final.fault != ""
+    at_rest = max(abs(v) for v in last.qd) < REST_SPEED_RAD_S and last.axial_force_n < ABORT_FORCE_N
+    if final.state == "Done" and seated(last):
+        outcome = "success"
+    elif final.state == "SafeStop" and named and at_rest:
+        outcome = "safe_abort"
+    else:
+        outcome = "failure"
+    checks = {"outcome": outcome == criteria.get("outcome", "success")}
+    for key, metric in LIMITS.items():
+        if key in criteria and (outcome != "safe_abort" or key in ABORT_LIMITS):
+            checks[key] = metrics[metric] is not None and metrics[metric] <= criteria[key]
+    return {"outcome": outcome, "final_state": final.state, "fault": final.fault, "metrics": metrics,
+            "checks": checks, "passed": all(checks.values())}
+
+
+def check_run(mcap_path, scenario_path) -> dict:
+    """Evaluates a run file against a scenario file."""
+    with open(scenario_path, "rb") as f:
+        criteria = tomllib.load(f).get("criteria", {})
+    return evaluate(runlog.read(mcap_path), criteria)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run", help="run.mcap")
+    parser.add_argument("scenario", help="scenario TOML with [criteria]")
+    parser.add_argument("--out", help="write the JSON result here as well")
+    args = parser.parse_args(argv)
+    result = check_run(args.run, args.scenario)
+    text = json.dumps(result, indent=2)
+    print(text)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
