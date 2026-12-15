@@ -1,6 +1,6 @@
 <!-- Insertion cell: UR10e (Menagerie, link offsets of the UR10e DH in robot.toml) with F/T sensor, gripper and payload;
      socket with floating plug on a sprung carrier hanging from a mocap anchor at the socket mouth. Exported from the drone-delivery cell;
-     the bottom rails end in a 20 mm lead-in falling 1 mm to the mouth, like the top rails' lead-in.
+     the bottom rails end in a 20 mm lead-in falling 1 mm to the mouth (its inner end 0.05 mm above the rail, so nothing catches the rail end).
      The debris geom (a soft foreign object 24 mm before the seat) collides only when a scenario asks for it. -->
 <mujoco model="insertion_cell">
   <compiler angle="radian" meshdir="ur10e/assets" autolimits="true"/>
@@ -167,11 +167,11 @@
         <joint name="carrier" type="slide" stiffness="36000" damping="740"/>
         <body name="socket" pos="0 0 0.135" quat="-0.5 -0.5 -0.5 0.5">
           <geom size="0.1045 0.005 0.004" pos="0.0105 0.05 -0.0445" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
-          <geom size="0.01 0.005 0.004" pos="0.125 0.05 -0.045" quat="0.999688 0 0.0249766 0" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
+          <geom size="0.01 0.005 0.004" pos="0.125 0.05 -0.04495" quat="0.999688 0 0.0249766 0" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom size="0.0425 0.00975 0.0015" pos="0.0125 0.06175 0.043" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom size="0.04005 0.00975 0.0015" pos="0.095 0.06175 0.045" quat="0.999688 0 -0.0249766 0" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom size="0.1045 0.005 0.004" pos="0.0105 -0.05 -0.0445" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
-          <geom size="0.01 0.005 0.004" pos="0.125 -0.05 -0.045" quat="0.999688 0 0.0249766 0" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
+          <geom size="0.01 0.005 0.004" pos="0.125 -0.05 -0.04495" quat="0.999688 0 0.0249766 0" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom size="0.0425 0.00975 0.0015" pos="0.0125 -0.06175 0.043" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom size="0.04005 0.00975 0.0015" pos="0.095 -0.06175 0.045" quat="0.999688 0 -0.0249766 0" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom size="0.1145 0.003 0.012" pos="0.0205 0.0755 -0.028" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>

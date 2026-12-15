@@ -69,9 +69,7 @@ pub fn aimed_pose(tip: &Isometry3<f64>, aim: &Aim) -> [f64; 7] {
     [aim.point.x, aim.point.y, aim.point.z, q.w, q.i, q.j, q.k]
 }
 
-/// Insertion speed before the force slow-down, at `depth` past the mouth of a socket seated at `seat`:
-/// slow through the lead-ins and the connector zone, fast in the free rails between, and at most
-/// `landing_per_s` times the distance left so the plug lands on the seat instead of striking the end stop.
+/// Insertion speed at `depth` (seat at `seat`): slow in the lead-ins and connector zone, landing softly on the seat.
 pub fn depth_speed(depth: f64, seat: f64, c: &ControllerConfig) -> f64 {
     let to_seat = seat - depth;
     let free = depth > c.entry_m && to_seat > c.mate_zone_m;

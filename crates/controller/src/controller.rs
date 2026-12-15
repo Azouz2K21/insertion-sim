@@ -26,8 +26,7 @@ pub enum State {
     Insert,
     /// Seated: keep the plug at the seat of the moving socket.
     Done,
-    /// Stopped for `fault`; if it stopped in contact, pulls the plug out (healthy arm) or backs out from
-    /// `from` while the plug is pressed.
+    /// Stopped for `fault`; if in contact, the plug is pulled out (healthy arm) or backed out from `from`.
     SafeStop {
         fault: Fault,
         from: Vector3<f64>,
@@ -351,15 +350,13 @@ impl Controller {
         }
     }
 
-    /// In the socket: the socket's motion across its axis (along it, the sprung carrier only gives way to
-    /// our push), and giving way to the contact force across the axis so the rails guide the plug.
+    /// In the socket: follow its motion and give way to contact, both across the axis (along it the carrier only yields to us).
     fn carried(&self, socket: &Socket, push: Vector3<f64>) -> Vector3<f64> {
         across(socket.velocity, socket.axis)
             - across(push, socket.axis) * self.config.give_way_m_s_per_n
     }
 
-    /// Safe stop of a healthy arm in the socket: pull the plug out to the pre-insertion point riding the
-    /// moving socket, then stand still clear of it (`None` once the tip is half the standoff out of the mouth).
+    /// Healthy arm stopped in the socket: pull the plug out riding the socket; `None` once clear of the mouth.
     fn retract(&self, tip: &Isometry3<f64>, socket: &Socket, push: Vector3<f64>) -> Option<Aim> {
         let c = &self.config;
         let depth = (tip.translation.vector - socket.mouth).dot(&socket.axis);

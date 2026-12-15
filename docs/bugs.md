@@ -46,3 +46,8 @@ Each found by running the robot against the real sim (`python tools/run.py scena
 - Symptom: 13 N of "contact" in free space during the approach, against a 15 N ft_bias limit.
 - Cause: the 6.33 kg tool accelerating at the approach's 2 m/s2 loads the wrist sensor.
 - Fix: free-space limit 20 N; a 30 N bias step is still caught in 12 ms.
+
+## 10. Payload caught the square end of the bottom rail
+- Symptom: one nominal seed in 200 read a single 136 N push exactly at 20 mm deep, where the lead-in meets the rail.
+- Cause: lead-in and rail met flush; the payload, pressed a little into the zero-clearance rail, met the rail's end face as a contact.
+- Fix: the lead-in ends 0.05 mm above the rail, so the payload steps down onto the rail instead of into its end.

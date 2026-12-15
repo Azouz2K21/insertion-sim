@@ -41,7 +41,7 @@ fn stubbed_pin_aborts_on_force_and_backs_out() {
 }
 
 #[test]
-fn soft_jam_times_out_and_backs_out() {
+fn soft_jam_times_out_and_pulls_out() {
     let mut plant = Plant::new(&test_config());
     // A cocked payload wedging in the rails: the force settles at the push setpoint and never reaches the abort.
     plant.jam = Some((0.1, 5e3));
@@ -52,5 +52,7 @@ fn soft_jam_times_out_and_backs_out() {
     );
     assert!(plant.peak_force_n < plant.config.controller.abort_force_n);
     assert!(plant.axial_force() < plant.config.controller.release_force_n);
+    // The arm is healthy after a timeout, so it pulls the payload out of the moving socket.
+    assert!(plant.depth() < 0.0, "depth {}", plant.depth());
     assert_eq!(out.command.joint_velocity, [0.0; 6]);
 }
