@@ -25,7 +25,7 @@ jobs:
       - run: cargo build --release
       - name: Smoke suite (each scenario twice, hashes compared, criteria checked)
         if: hashFiles('scenarios/*.toml') != ''
-        run: python tools/run.py scenarios/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
+        run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
       - name: Report
         if: always() && hashFiles('out/*/*/summary.json') != ''
         run: python tools/report.py out --sweep --every-run
@@ -50,7 +50,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: cargo build --release
       - name: Smoke suite (each scenario twice, hashes compared, criteria checked)
-        run: python tools/run.py scenarios/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
+        run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always() && hashFiles('out/*/*/summary.json') != ''
         with:

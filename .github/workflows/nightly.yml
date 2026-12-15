@@ -17,7 +17,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: cargo build --release
       - name: Seed sweep over every scenario
-        run: python tools/run.py scenarios/*.toml --seeds "${{ inputs.seeds || '200' }}" --jobs 4 > run.txt || true
+        run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --seeds "${{ inputs.seeds || '200' }}" --jobs 4 > run.txt || true
       - name: Coverage matrix, distributions and verdict
         run: |
           status=0

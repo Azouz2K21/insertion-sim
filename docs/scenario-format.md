@@ -66,6 +66,7 @@ max_final_side_load_n = 40.0  # payload still pressed into the rails at the end
 max_misalignment_deg = 1.0
 max_tracking_rms_mm = 1.0
 max_tracking_max_mm = 2.0
+max_seated_pull_n = 15.0      # under half the 34 N connector friction that holds the plug, so a pull cannot unseat it
 ```
 
 The precision limits come from the connector: it floats ±3 mm, so the plug must arrive well inside that while the socket moves. They are requirements, not values fitted to results. The side load limit says the rails only guide the payload: at rest the arm carries the tool, so the payload presses on the rails with well under the tool's 62 N weight.
