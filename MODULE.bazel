@@ -1,0 +1,64 @@
+# Bazel build of the insertion bench, Linux only; cargo stays the source of truth for Rust dependencies.
+
+module(name = "insertion_sim")
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_cc", version = "0.2.30")
+bazel_dep(name = "rules_python", version = "2.5.2")
+bazel_dep(name = "rules_rust", version = "0.75.0")
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2021",
+    versions = ["1.99.1"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
+
+# Crates come from Cargo.toml and Cargo.lock; add each new workspace member's Cargo.toml here.
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+crate.from_cargo(
+    name = "crates",
+    cargo_lockfile = "//:Cargo.lock",
+    manifests = [
+        "//:Cargo.toml",
+        "//crates/hal:Cargo.toml",
+        "//crates/proto:Cargo.toml",
+    ],
+    supported_platform_triples = ["x86_64-unknown-linux-gnu"],
+)
+use_repo(crate, "crates")
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.12.16",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "pypi",
+    python_version = "3.12.16",
+    requirements_lock = "//tools:requirements_lock.txt",
+)
+use_repo(pip, "pypi")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# Same release and sha256 as .github/actions/setup/action.yml.
+http_archive(
+    name = "mujoco",
+    build_file = "//third_party/mujoco:mujoco.BUILD",
+    sha256 = "37ccefc17bbd880239337c1a51622140b19287769130acb619ceccf921eae8a7",
+    strip_prefix = "mujoco-4.1.0",
+    urls = ["https://github.com/google-deepmind/mujoco/releases/download/4.1.0/mujoco-4.1.0-linux-x86_64.tar.gz"],
+)
+
+# protoc for crates/proto/build.rs, passed in as PROTOC.
+http_archive(
+    name = "protoc",
+    build_file_content = 'exports_files(["bin/protoc"])',
+    sha256 = "afa8f4004b4c8f446c03359258f6819d57bf061e6a92d5d52b42949a28c6ba88",
+    urls = ["https://github.com/protocolbuffers/protobuf/releases/download/v37.0/protoc-37.0-linux-x86_64.zip"],
+)

@@ -1,0 +1,4 @@
+# Linux only; cargo builds on Windows.
+common --incompatible_default_to_explicit_init_py
+build --local_resources=cpu=4
+test --test_output=errors

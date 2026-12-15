@@ -1,0 +1,19 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "tools",
+    srcs = glob([
+        "*.py",
+        "gen/**/*.py",
+    ]),
+    data = ["//:proto/insertion/v1/hal.proto"],
+    visibility = ["//tools/tests:__pkg__"],
+    deps = [
+        "@pypi//grpcio_tools",
+        "@pypi//matplotlib",
+        "@pypi//mcap",
+        "@pypi//mcap_protobuf_support",
+        "@pypi//numpy",
+        "@pypi//protobuf",
+    ],
+)
