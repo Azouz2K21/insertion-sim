@@ -26,7 +26,8 @@ pub enum State {
     Insert,
     /// Seated: keep the plug at the seat of the moving socket.
     Done,
-    /// Stopped for `fault`; if it stopped in contact, backs out from `from` while the plug is pressed.
+    /// Stopped for `fault`; if it stopped in contact, pulls the plug out (healthy arm) or backs out from
+    /// `from` while the plug is pressed.
     SafeStop {
         fault: Fault,
         from: Vector3<f64>,
@@ -216,6 +217,17 @@ impl Controller {
         match (self.state, m.socket, m.axial) {
             (
                 State::SafeStop {
+                    fault,
+                    in_contact: true,
+                    ..
+                },
+                Some(s),
+                _,
+            ) if fault.leaves_the_arm_healthy() => {
+                self.retract(&m.tip, &s, m.push.unwrap_or_default())
+            }
+            (
+                State::SafeStop {
                     from,
                     in_contact: true,
                     ..
@@ -314,14 +326,7 @@ impl Controller {
     ) -> Aim {
         let c = &self.config;
         let depth = (tip.translation.vector - socket.mouth).dot(&socket.axis);
-        let to_seat = self.seat_depth_m - depth;
-        let full = depth_speed(
-            to_seat,
-            c.insert_speed_m_s,
-            c.mate_speed_m_s,
-            c.mate_zone_m,
-            c.landing_per_s,
-        );
+        let full = depth_speed(depth, self.seat_depth_m, c);
         let speed = insert_speed(axial, full, c.slowdown_from_n, c.push_setpoint_n);
         let aim = Aim {
             point: socket.mouth + socket.axis * depth,
@@ -329,7 +334,7 @@ impl Controller {
             velocity: self.carried(socket, push) + socket.axis * speed,
             max_speed: c.track_speed_m_s,
         };
-        if to_seat <= c.seat_tolerance_m {
+        if self.seat_depth_m - depth <= c.seat_tolerance_m {
             self.enter(State::Done, now);
         }
         aim
@@ -351,6 +356,19 @@ impl Controller {
     fn carried(&self, socket: &Socket, push: Vector3<f64>) -> Vector3<f64> {
         across(socket.velocity, socket.axis)
             - across(push, socket.axis) * self.config.give_way_m_s_per_n
+    }
+
+    /// Safe stop of a healthy arm in the socket: pull the plug out to the pre-insertion point riding the
+    /// moving socket, then stand still clear of it (`None` once the tip is half the standoff out of the mouth).
+    fn retract(&self, tip: &Isometry3<f64>, socket: &Socket, push: Vector3<f64>) -> Option<Aim> {
+        let c = &self.config;
+        let depth = (tip.translation.vector - socket.mouth).dot(&socket.axis);
+        (depth > -c.standoff_m / 2.0).then(|| Aim {
+            point: socket.mouth - socket.axis * c.standoff_m,
+            axis: socket.axis,
+            velocity: self.carried(socket, push),
+            max_speed: c.mate_speed_m_s,
+        })
     }
 
     /// Safe stop in contact: back out along the plug axis while the axial force is above the release bound.

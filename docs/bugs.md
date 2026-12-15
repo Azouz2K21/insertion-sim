@@ -36,3 +36,13 @@ Each found by running the robot against the real sim (`python tools/run.py scena
 - Symptom: a safe stop in a soft jam ended with the plug still pressed.
 - Cause: the end hold counted from entering SafeStop, not from the end of the back-out.
 - Fix: the end hold starts once the back-out is over.
+
+## 8. Safe stop held still inside the moving socket
+- Symptom: after a jam the plug sat 205 mm deep while the socket kept moving; rail loads climbed to 168 N and the wrist crept.
+- Cause: the safe state stopped the arm in the rails of a socket that keeps breathing.
+- Fix: for insertion faults (force limit, timeout) the healthy arm pulls the plug out riding the socket, then stands clear.
+
+## 9. Tool acceleration read as contact
+- Symptom: 13 N of "contact" in free space during the approach, against a 15 N ft_bias limit.
+- Cause: the 6.33 kg tool accelerating at the approach's 2 m/s2 loads the wrist sensor.
+- Fix: free-space limit 20 N; a 30 N bias step is still caught in 12 ms.

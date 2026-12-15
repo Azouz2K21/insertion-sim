@@ -66,6 +66,7 @@ pub struct ControllerConfig {
     pub align_settle_s: f64,
     pub insert_speed_m_s: f64,
     pub mate_speed_m_s: f64,
+    pub entry_m: f64,
     pub mate_zone_m: f64,
     pub landing_per_s: f64,
     pub insert_timeout_s: f64,

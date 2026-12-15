@@ -1,6 +1,7 @@
 <!-- Insertion cell: UR10e (Menagerie, link offsets of the UR10e DH in robot.toml) with F/T sensor, gripper and payload;
      socket with floating plug on a sprung carrier hanging from a mocap anchor at the socket mouth. Exported from the drone-delivery cell;
-     the bottom rails end in a 20 mm lead-in falling 1 mm to the mouth, like the top rails' lead-in. -->
+     the bottom rails end in a 20 mm lead-in falling 1 mm to the mouth, like the top rails' lead-in.
+     The debris geom (a soft foreign object 24 mm before the seat) collides only when a scenario asks for it. -->
 <mujoco model="insertion_cell">
   <compiler angle="radian" meshdir="ur10e/assets" autolimits="true"/>
 
@@ -176,6 +177,7 @@
           <geom size="0.1145 0.003 0.012" pos="0.0205 0.0755 -0.028" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom size="0.081 0.003 0.012" pos="-0.013 -0.0755 -0.028" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom name="socket_striker" size="0.02525 0.003 0.012" pos="0.10975 -0.0755 -0.028" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
+          <geom name="debris" size="0.005 0.02 0.005" pos="-0.075 0 0.025" type="box" conaffinity="0" priority="2" solref="0.05 1" solimp="0.1 0.95 0.01" group="1" rgba="0.2 0.6 0.2 1" mass="0"/>
           <geom name="socket_stop" size="0.003 0.066 0.01" pos="-0.0975 0 -0.03" type="box" conaffinity="0" group="1" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom size="0.0152315 0.0015 0.0505" pos="0.149 0.08 0" quat="0.979578 0 0 0.201066" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>
           <geom size="0.0152315 0.0815 0.0015" pos="0.149 0 0.053" quat="0.979578 0 -0.201066 0" type="box" conaffinity="0" group="1" priority="1" friction="0.25" rgba="0.9 0.9 0.85 1" mass="0"/>

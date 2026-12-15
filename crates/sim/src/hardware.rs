@@ -122,6 +122,7 @@ impl Hardware {
             })
             .collect();
         cell.set_socket(rest, motion);
+        cell.set_debris(s.socket.debris);
         let hold = cell.holding_torque();
         let d = &robot.drives;
         let period_ns = ns(s.control_period_s);

@@ -100,6 +100,7 @@ impl Cell {
             data: Data::new(&model),
             model,
         };
+        cell.set_debris(false);
         cell.data.reset_to_key(&cell.model, key);
         cell.data.forward(&cell.model);
         cell.socket_rest = cell.socket();
@@ -114,6 +115,13 @@ impl Cell {
         let friction = self.model.geom_friction_mut();
         for g in rails {
             friction[3 * g] = mu;
+        }
+    }
+
+    /// Put the soft foreign object in the socket (it collides with the payload) or take it out.
+    pub fn set_debris(&mut self, present: bool) {
+        if let Some(g) = self.model.id(Obj::Geom, "debris") {
+            self.model.geom_contype_mut()[g] = i32::from(present);
         }
     }
 
@@ -314,6 +322,15 @@ mod tests {
             "{}",
             cell().seat_depth()
         );
+    }
+
+    #[test]
+    fn debris_collides_only_when_asked() {
+        let mut c = cell();
+        let g = c.model.id(Obj::Geom, "debris").unwrap();
+        assert_eq!(c.model.geom_contype_mut()[g], 0);
+        c.set_debris(true);
+        assert_eq!(c.model.geom_contype_mut()[g], 1);
     }
 
     #[test]
