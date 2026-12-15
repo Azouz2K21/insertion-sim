@@ -1,0 +1,47 @@
+name = "seated_pull"
+description = "Regression: the seated plug was pulled out at 21.9 N (nominal seed 73) while the wrist sensor could not feel the connector"
+seed = 73                     # the seed with the largest seated pull before the fix
+duration_s = 20.0
+physics_dt_s = 0.0005
+control_period_s = 0.002
+
+[socket]                      # socket mouth of the dock geometry: z axis into the socket, along -x of the base
+position_m = [-0.8025, 0.62, 0.8455]
+rpy_deg = [-90.0, 0.0, 90.0]
+
+[[socket.motion]]
+axis = [0.0, 0.0, 1.0]
+amplitude_mm = 2.0
+frequency_hz = 0.25
+phase_deg = 0.0
+
+[[socket.motion]]
+axis = [0.0, 0.0, 1.0]
+amplitude_mm = 0.5
+frequency_hz = 1.2
+phase_deg = 0.0
+
+[devices]
+encoder_noise_counts = 1.0
+ft_noise_n = 0.5
+ft_latency_periods = 1
+tracker_noise_mm = 0.2
+tracker_rate_hz = 100.0
+tracker_latency_periods = 5
+
+[randomize]
+rail_friction = [0.15, 0.40]
+socket_offset_mm = [-2.0, 2.0]
+socket_yaw_deg = [-1.0, 1.0]
+motion_phase_deg = [0.0, 360.0]
+
+[criteria]
+outcome = "success"
+expected_fault = ""
+max_push_n = 136.0
+max_insert_time_s = 7.5
+max_final_position_error_mm = 0.5
+max_misalignment_deg = 1.0
+max_tracking_rms_mm = 1.0
+max_tracking_max_mm = 2.0
+max_seated_pull_n = 15.0      # under half the 34 N connector friction that holds the plug, so a pull cannot unseat it

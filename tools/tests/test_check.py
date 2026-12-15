@@ -8,7 +8,7 @@ import synth
 
 CRITERIA = {"outcome": "success", "expected_fault": "", "max_push_n": 136.0, "max_insert_time_s": 7.5,
             "max_final_position_error_mm": 0.5, "max_misalignment_deg": 1.0, "max_tracking_rms_mm": 1.0,
-            "max_tracking_max_mm": 2.0}
+            "max_tracking_max_mm": 2.0, "max_seated_pull_n": 15.0}
 ABORT = {**CRITERIA, "outcome": "safe_abort", "expected_fault": "encoder_dropout"}
 
 
@@ -80,3 +80,13 @@ def test_cli_writes_json_and_exit_code(tmp_path):
     toml.write_text('name = "s"\n[criteria]\noutcome = "success"\nmax_push_n = 136.0\n')
     assert check.main([str(mcap), str(toml), "--out", str(out)]) == 1
     assert json.loads(out.read_text())["checks"] == {"outcome": True, "max_push_n": False}
+
+
+def test_pulling_the_seated_plug_fails(tmp_path):
+    def pull(seq, truth):
+        if seq * synth.PERIOD_S > 6.0:  # seated from 4.5 s
+            truth.axial_force_n = -20.0
+
+    result = run(tmp_path, edit=pull)
+    assert result["metrics"]["seated_pull_n"] == pytest.approx(20.0)
+    assert result["outcome"] == "success" and not result["checks"]["max_seated_pull_n"] and not result["passed"]

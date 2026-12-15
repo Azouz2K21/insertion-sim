@@ -151,6 +151,7 @@ impl Cell {
     pub fn step(&mut self, t: f64, torque: &[f64; 6]) {
         self.move_anchor(t);
         self.data.qfrc_applied_mut().fill(0.0);
+        self.data.xfrc_applied_mut().fill(0.0);
         for (i, &dof) in self.dof_adr.iter().enumerate() {
             self.data.qfrc_applied_mut()[dof] = torque[i];
         }
