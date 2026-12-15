@@ -20,6 +20,7 @@ pub enum Obj {
     Joint,
     Geom,
     Site,
+    Sensor,
     Key,
 }
 
@@ -30,6 +31,7 @@ impl Obj {
             Obj::Joint => ffi::mjtObj_mjOBJ_JOINT,
             Obj::Geom => ffi::mjtObj_mjOBJ_GEOM,
             Obj::Site => ffi::mjtObj_mjOBJ_SITE,
+            Obj::Sensor => ffi::mjtObj_mjOBJ_SENSOR,
             Obj::Key => ffi::mjtObj_mjOBJ_KEY,
         }
     }

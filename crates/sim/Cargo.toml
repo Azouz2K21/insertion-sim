@@ -7,3 +7,8 @@ publish.workspace = true
 description = "Simulated hardware of the insertion cell: MuJoCo physics, device models, faults, bus server, MCAP log"
 
 [dependencies]
+rand = "0.9"
+rand_chacha = "0.9"
+rand_distr = "0.5"
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
