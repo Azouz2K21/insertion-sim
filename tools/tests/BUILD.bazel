@@ -1,6 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_test")
 
-# One py_test per test file, each run by pytest through pytest_main.py; test_run binds fixed ports, so it runs alone.
+# One py_test per test file, each run by pytest through pytest_main.py; tests that start the fake sim on a port run alone.
 [py_test(
     name = src.removesuffix(".py"),
     srcs = [
@@ -10,7 +10,7 @@ load("@rules_python//python:defs.bzl", "py_test")
     args = ["$(rootpath %s)" % src],
     data = glob(["*.py"]),
     main = "pytest_main.py",
-    tags = ["exclusive"] if src == "test_run.py" else [],
+    tags = ["exclusive"] if src in ("test_run.py", "test_demo.py", "test_make_results.py") else [],
     deps = [
         "//tools",
         "@pip_deps//pytest",

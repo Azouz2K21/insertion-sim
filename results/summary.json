@@ -1,0 +1,30 @@
+[
+  {
+    "scenario": "fault_stuck_joint",
+    "seed": 1,
+    "outcome": "failure",
+    "peak_push_n": 31.067241924967007,
+    "insertion_time_s": null,
+    "final_position_error_mm": 236.8545424275422,
+    "misalignment_deg": 0.07916394887567642,
+    "tracking_rms_mm": 3.057053934678112,
+    "tracking_max_mm": 5.951697311735223,
+    "real_time_factor": 8.728,
+    "hash_match": "yes",
+    "result": "FAIL"
+  },
+  {
+    "scenario": "nominal",
+    "seed": 1,
+    "outcome": "failure",
+    "peak_push_n": 15.74010301296533,
+    "insertion_time_s": null,
+    "final_position_error_mm": 209.091154988934,
+    "misalignment_deg": 0.04414361782668891,
+    "tracking_rms_mm": 0.5159947224406181,
+    "tracking_max_mm": 0.960154305692671,
+    "real_time_factor": 7.429569273162013,
+    "hash_match": "yes",
+    "result": "FAIL"
+  }
+]

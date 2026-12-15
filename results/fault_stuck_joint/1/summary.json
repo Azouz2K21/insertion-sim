@@ -1,0 +1,47 @@
+{
+  "scenario": "fault_stuck_joint",
+  "seed": 1,
+  "port": 8305,
+  "faults": [
+    "stuck_joint"
+  ],
+  "criteria": {
+    "outcome": "safe_abort",
+    "expected_fault": "stuck_joint",
+    "max_push_n": 136.0,
+    "max_insert_time_s": 7.5,
+    "max_final_position_error_mm": 0.5,
+    "max_misalignment_deg": 1.0,
+    "max_tracking_rms_mm": 1.0,
+    "max_tracking_max_mm": 2.0
+  },
+  "wall_time_s": 1.0,
+  "sim_exit": 0,
+  "robot_exit": 0,
+  "sim_time_s": 8.728,
+  "real_time_factor": 8.728,
+  "hash": "e96e3203b5a475f22c6de9879d96681e1655ebc1484d6d4c23f00139877b9cd6",
+  "outcome": "failure",
+  "final_state": "SafeStop",
+  "fault": "stuck_joint",
+  "metrics": {
+    "peak_push_n": 31.067241924967007,
+    "insertion_time_s": null,
+    "final_position_error_mm": 236.8545424275422,
+    "misalignment_deg": 0.07916394887567642,
+    "tracking_rms_mm": 3.057053934678112,
+    "tracking_max_mm": 5.951697311735223
+  },
+  "checks": {
+    "outcome": false,
+    "max_push_n": true,
+    "max_insert_time_s": false,
+    "max_final_position_error_mm": false,
+    "max_misalignment_deg": true,
+    "max_tracking_rms_mm": false,
+    "max_tracking_max_mm": false
+  },
+  "passed": false,
+  "hash_repeat": "e96e3203b5a475f22c6de9879d96681e1655ebc1484d6d4c23f00139877b9cd6",
+  "deterministic": true
+}
