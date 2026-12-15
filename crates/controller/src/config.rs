@@ -7,6 +7,7 @@ use serde::Deserialize;
 pub struct Config {
     pub arm: ArmConfig,
     pub encoders: EncoderConfig,
+    pub socket: SocketConfig,
     /// Written by the model export; absent until then.
     pub tool: Option<ToolConfig>,
     pub controller: ControllerConfig,
@@ -35,6 +36,12 @@ pub struct EncoderConfig {
     pub counts_per_rev: i64,
 }
 
+/// Socket geometry, a property of the hardware.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SocketConfig {
+    pub seat_depth_m: f64,
+}
+
 /// Flange-to-plug-tip transform (flange frame) and the mass the wrist sensor carries.
 #[derive(Clone, Debug, Deserialize)]
 pub struct ToolConfig {
@@ -58,11 +65,15 @@ pub struct ControllerConfig {
     pub align_tolerance_deg: f64,
     pub align_settle_s: f64,
     pub insert_speed_m_s: f64,
+    pub mate_speed_m_s: f64,
+    pub mate_zone_m: f64,
+    pub landing_per_s: f64,
+    pub insert_timeout_s: f64,
     pub slowdown_from_n: f64,
     pub push_setpoint_n: f64,
     pub abort_force_n: f64,
-    pub seat_depth_m: f64,
     pub seat_tolerance_m: f64,
+    pub give_way_m_s_per_n: f64,
     pub tare_s: f64,
     pub backout_speed_m_s: f64,
     pub release_force_n: f64,

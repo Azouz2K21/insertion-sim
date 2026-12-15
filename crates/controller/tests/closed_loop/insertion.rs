@@ -24,17 +24,33 @@ fn inserts_into_the_moving_socket() {
 }
 
 #[test]
-fn jammed_plug_aborts_on_force_and_backs_out() {
+fn stubbed_pin_aborts_on_force_and_backs_out() {
     let mut plant = Plant::new(&test_config());
-    plant.friction_n = 150.0;
-    plant.lead_in_m = 0.0002;
+    // The pre-charge pin engages 26 mm before the seat; stubbed, it meets the connector's float mount (150 N/mm).
+    plant.jam = Some((plant.config.socket.seat_depth_m - 0.026, 1.5e5));
     let out = run(&mut plant, 20.0, |_, _| {});
     assert_eq!(
         (out.status.state.as_str(), out.status.fault.as_str()),
         ("SafeStop", "force_limit")
     );
     println!("jam peak={:.1}N", plant.peak_force_n);
-    assert!(plant.peak_force_n < 136.0);
+    // 16 N of margin under the 136 N limit.
+    assert!(plant.peak_force_n < 120.0);
+    assert!(plant.axial_force() < plant.config.controller.release_force_n);
+    assert_eq!(out.command.joint_velocity, [0.0; 6]);
+}
+
+#[test]
+fn soft_jam_times_out_and_backs_out() {
+    let mut plant = Plant::new(&test_config());
+    // A cocked payload wedging in the rails: the force settles at the push setpoint and never reaches the abort.
+    plant.jam = Some((0.1, 5e3));
+    let out = run(&mut plant, 20.0, |_, _| {});
+    assert_eq!(
+        (out.status.state.as_str(), out.status.fault.as_str()),
+        ("SafeStop", "insert_timeout")
+    );
+    assert!(plant.peak_force_n < plant.config.controller.abort_force_n);
     assert!(plant.axial_force() < plant.config.controller.release_force_n);
     assert_eq!(out.command.joint_velocity, [0.0; 6]);
 }

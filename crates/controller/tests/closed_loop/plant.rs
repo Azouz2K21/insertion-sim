@@ -28,6 +28,10 @@ pub struct Plant {
     /// Axial force the plug needs once inside the socket, N, reached over the lead-in depth, m.
     pub friction_n: f64,
     pub lead_in_m: f64,
+    /// The arm moved the plug deeper in the last period: friction acts only while it slides in.
+    sliding_in: bool,
+    /// Stubbed pin: from this depth (m) the force rises with this stiffness (N/m) without end.
+    pub jam: Option<(f64, f64)>,
     socket_home: Vector3<f64>,
     socket_rotation: UnitQuaternion<f64>,
     tracker: VecDeque<TargetReading>,
@@ -53,6 +57,8 @@ impl Plant {
             stuck: None,
             friction_n: 30.0,
             lead_in_m: 0.003,
+            jam: None,
+            sliding_in: false,
             socket_home: tip.translation.vector + Vector3::new(-0.15, 0.05, -0.12),
             socket_rotation: UnitQuaternion::rotation_between(&Vector3::z(), &axis).unwrap(),
             tracker: VecDeque::new(),
@@ -93,7 +99,7 @@ impl Plant {
 
     /// Distance from the seat point to the plug tip, m.
     pub fn seat_error(&self) -> f64 {
-        let seat = self.mouth() + self.axis() * self.config.controller.seat_depth_m;
+        let seat = self.mouth() + self.axis() * self.config.socket.seat_depth_m;
         (self.arm.tip(&self.q).translation.vector - seat).norm()
     }
 
@@ -103,14 +109,22 @@ impl Plant {
         (r - self.axis() * r.dot(&self.axis())).norm()
     }
 
-    /// Contact force along the axis: friction rising over the lead-in, then a stiff seat.
+    /// Contact force along the axis: friction rising over the lead-in while sliding in, then a stiff seat.
     pub fn axial_force(&self) -> f64 {
         let depth = self.depth();
         if depth <= 0.0 {
             return 0.0;
         }
-        let seat = self.config.controller.seat_depth_m;
-        self.friction_n * (depth / self.lead_in_m).min(1.0) + 5e4 * (depth - seat).max(0.0)
+        let seat = self.config.socket.seat_depth_m;
+        let jam = self
+            .jam
+            .map_or(0.0, |(from, stiffness)| stiffness * (depth - from).max(0.0));
+        let friction = if self.sliding_in {
+            self.friction_n
+        } else {
+            0.0
+        };
+        friction * (depth / self.lead_in_m).min(1.0) + 5e4 * (depth - seat).max(0.0) + jam
     }
 
     /// Sensor reading: payload weight, contact push along the plug axis, a constant bias and noise, in the flange frame.
@@ -132,6 +146,7 @@ impl Plant {
 
     /// Run one control period under `command` and return the frame the controller reads.
     pub fn cycle(&mut self, command: &MotorCommand, state: State) -> Inputs {
+        let tip = self.arm.tip(&self.q).translation.vector;
         for i in 0..JOINTS {
             let locked = self
                 .stuck
@@ -141,6 +156,7 @@ impl Plant {
             }
         }
         self.now += DT;
+        self.sliding_in = (self.arm.tip(&self.q).translation.vector - tip).dot(&self.axis()) > 0.0;
         self.peak_force_n = self.peak_force_n.max(self.axial_force());
         if matches!(state, State::Align | State::Insert) {
             self.max_lateral_m = self.max_lateral_m.max(self.lateral());

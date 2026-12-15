@@ -34,6 +34,11 @@ pub fn axis_error(from: &Vector3<f64>, to: &Vector3<f64>) -> Vector3<f64> {
     }
 }
 
+/// Part of `v` across the unit vector `axis`.
+pub fn across(v: Vector3<f64>, axis: Vector3<f64>) -> Vector3<f64> {
+    v - axis * v.dot(&axis)
+}
+
 fn clamp_norm(v: Vector3<f64>, max: f64) -> Vector3<f64> {
     let norm = v.norm();
     if norm > max {
@@ -61,6 +66,13 @@ pub fn aimed_pose(tip: &Isometry3<f64>, aim: &Aim) -> [f64; 7] {
     let turn = UnitQuaternion::from_scaled_axis(axis_error(&(tip.rotation * PLUG_AXIS), &aim.axis));
     let q = (turn * tip.rotation).into_inner();
     [aim.point.x, aim.point.y, aim.point.z, q.w, q.i, q.j, q.k]
+}
+
+/// Insertion speed before the force slow-down: `free` in the rails, `mate` within `mate_zone` of the seat,
+/// and at most `gain` times the distance left, so the plug lands on the seat instead of striking the end stop.
+pub fn depth_speed(to_seat: f64, free: f64, mate: f64, mate_zone: f64, gain: f64) -> f64 {
+    let profile = if to_seat > mate_zone { free } else { mate };
+    profile.min(gain * to_seat.max(0.0))
 }
 
 /// Insertion speed: `full` below `slowdown_from_n`, falling linearly to zero at `push_setpoint_n`.
@@ -115,6 +127,20 @@ mod tests {
         let twist = track(&tip, &aim, 4.0, 0.5);
         assert!((twist - Vector6::new(0.05, 0.01, 0.0, 0.0, 0.0, 0.0)).norm() < 1e-12);
         assert_eq!(aimed_pose(&tip, &aim), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn across_drops_the_part_along_the_axis() {
+        let v = Vector3::new(0.02, 0.003, -0.001);
+        assert_eq!(across(v, Vector3::x()), Vector3::new(0.0, 0.003, -0.001));
+    }
+
+    #[test]
+    fn insert_slows_down_near_the_seat() {
+        assert_eq!(depth_speed(0.2, 0.1, 0.035, 0.035, 4.0), 0.1);
+        assert_eq!(depth_speed(0.035, 0.1, 0.035, 0.035, 4.0), 0.035);
+        assert!((depth_speed(0.002, 0.1, 0.035, 0.035, 4.0) - 0.008).abs() < 1e-12);
+        assert_eq!(depth_speed(-0.001, 0.1, 0.035, 0.035, 4.0), 0.0);
     }
 
     #[test]

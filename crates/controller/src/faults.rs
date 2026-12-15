@@ -19,6 +19,8 @@ pub enum Fault {
     MessageLoss,
     /// Insertion force above the abort limit.
     ForceLimit,
+    /// Not seated within the insertion time limit.
+    InsertTimeout,
 }
 
 impl Fault {
@@ -32,6 +34,7 @@ impl Fault {
             Fault::TorqueLimit => "torque_limit",
             Fault::MessageLoss => "message_loss",
             Fault::ForceLimit => "force_limit",
+            Fault::InsertTimeout => "insert_timeout",
         }
     }
 }

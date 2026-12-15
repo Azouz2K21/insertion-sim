@@ -5,7 +5,9 @@ use crate::faults::{Evidence, Fault, FaultDetector};
 use crate::force::ContactForce;
 use crate::hold::Hold;
 use crate::kinematics::Arm;
-use crate::motion::{aimed_pose, insert_speed, limit_accel, track, Aim, PLUG_AXIS};
+use crate::motion::{
+    across, aimed_pose, depth_speed, insert_speed, limit_accel, track, Aim, PLUG_AXIS,
+};
 use crate::socket::{Socket, SocketEstimator};
 use crate::Inputs;
 use hal::{ControllerStatus, MotorCommand, JOINTS};
@@ -22,8 +24,8 @@ pub enum State {
     Align,
     /// Advance along the socket axis while tracking.
     Insert,
-    /// Seated: keep the plug at `depth` in the moving socket.
-    Done { depth: f64 },
+    /// Seated: keep the plug at the seat of the moving socket.
+    Done,
     /// Stopped for `fault`; if it stopped in contact, backs out from `from` while the plug is pressed.
     SafeStop {
         fault: Fault,
@@ -39,7 +41,7 @@ impl State {
             State::Approach => "Approach",
             State::Align => "Align",
             State::Insert => "Insert",
-            State::Done { .. } => "Done",
+            State::Done => "Done",
             State::SafeStop { .. } => "SafeStop",
         }
     }
@@ -54,12 +56,15 @@ struct Measured {
     contact: Option<Vector3<f64>>,
     /// Contact force along the plug axis, push positive.
     axial: Option<f64>,
+    /// Contact force the arm applies, base frame, `None` while taring.
+    push: Option<Vector3<f64>>,
 }
 
 /// The controller: call `step` once per bus cycle.
 #[derive(Clone, Debug)]
 pub struct Controller {
     config: ControllerConfig,
+    seat_depth_m: f64,
     arm: Arm,
     counts_per_rev: f64,
     socket: SocketEstimator,
@@ -96,6 +101,7 @@ impl Controller {
                 state: State::Approach.name().into(),
                 ..Default::default()
             },
+            seat_depth_m: config.socket.seat_depth_m,
             config: c,
         }
     }
@@ -110,9 +116,9 @@ impl Controller {
         (self.command, self.status.clone())
     }
 
-    /// True once Done or SafeStop has held for `end_hold_s`.
+    /// True once Done, or SafeStop after its back-out, has held for `end_hold_s`.
     pub fn finished(&self, now: Duration) -> bool {
-        let end = matches!(self.state, State::Done { .. } | State::SafeStop { .. });
+        let end = matches!(self.state, State::Done | State::SafeStop { .. });
         end && (now - self.since).as_secs_f64() >= self.config.end_hold_s
     }
 
@@ -131,11 +137,14 @@ impl Controller {
             } else {
                 self.device_fault(now, inputs, &m)
             };
-            let in_contact = matches!(self.state, State::Insert | State::Done { .. });
+            let in_contact = matches!(self.state, State::Insert | State::Done);
             let over_force = in_contact && m.axial.unwrap_or(0.0) > self.config.abort_force_n;
+            let timed_out = self.state == State::Insert
+                && (now - self.since).as_secs_f64() > self.config.insert_timeout_s;
             if let Some(fault) = bus_fault
                 .or(device_fault)
                 .or(over_force.then_some(Fault::ForceLimit))
+                .or(timed_out.then_some(Fault::InsertTimeout))
             {
                 self.enter(
                     State::SafeStop {
@@ -148,6 +157,10 @@ impl Controller {
             }
         }
         let aim = self.aim(now, &m);
+        if aim.is_some() && matches!(self.state, State::SafeStop { .. }) {
+            // The end hold starts once the back-out is over.
+            self.since = now;
+        }
         self.command = self.motor_command(now, &m, aim.as_ref());
         self.status = ControllerStatus {
             state: self.state.name().into(),
@@ -174,6 +187,7 @@ impl Controller {
             socket: self.socket.predict(now),
             contact,
             axial: contact.map(|f| f.dot(&plug_axis)),
+            push: contact.map(|f| flange.rotation * f),
         }
     }
 
@@ -193,7 +207,7 @@ impl Controller {
     /// Distance from the plug tip to the socket bore (the segment from the mouth to the seat).
     fn distance_to_bore(&self, tip: &Isometry3<f64>, socket: &Socket) -> f64 {
         let r = tip.translation.vector - socket.mouth;
-        let along = r.dot(&socket.axis).clamp(0.0, self.config.seat_depth_m);
+        let along = r.dot(&socket.axis).clamp(0.0, self.seat_depth_m);
         (r - socket.axis * along).norm()
     }
 
@@ -214,8 +228,10 @@ impl Controller {
             (_, None, _) | (_, _, None) => None,
             (State::Approach, Some(s), _) => Some(self.approach(now, &m.tip, &s)),
             (State::Align, Some(s), _) => Some(self.align(now, &m.tip, &s)),
-            (State::Insert, Some(s), Some(f)) => Some(self.insert(now, &m.tip, &s, f)),
-            (State::Done { depth }, Some(s), _) => Some(self.hold_seated(&s, depth)),
+            (State::Insert, Some(s), Some(f)) => {
+                Some(self.insert(now, &m.tip, &s, f, m.push.unwrap_or_default()))
+            }
+            (State::Done, Some(s), _) => Some(self.hold_seated(&s, m.push.unwrap_or_default())),
         }
     }
 
@@ -288,34 +304,53 @@ impl Controller {
         aim
     }
 
-    fn insert(&mut self, now: Duration, tip: &Isometry3<f64>, socket: &Socket, axial: f64) -> Aim {
+    fn insert(
+        &mut self,
+        now: Duration,
+        tip: &Isometry3<f64>,
+        socket: &Socket,
+        axial: f64,
+        push: Vector3<f64>,
+    ) -> Aim {
         let c = &self.config;
         let depth = (tip.translation.vector - socket.mouth).dot(&socket.axis);
-        let speed = insert_speed(
-            axial,
+        let to_seat = self.seat_depth_m - depth;
+        let full = depth_speed(
+            to_seat,
             c.insert_speed_m_s,
-            c.slowdown_from_n,
-            c.push_setpoint_n,
+            c.mate_speed_m_s,
+            c.mate_zone_m,
+            c.landing_per_s,
         );
+        let speed = insert_speed(axial, full, c.slowdown_from_n, c.push_setpoint_n);
         let aim = Aim {
             point: socket.mouth + socket.axis * depth,
             axis: socket.axis,
-            velocity: socket.velocity + socket.axis * speed,
+            velocity: self.carried(socket, push) + socket.axis * speed,
             max_speed: c.track_speed_m_s,
         };
-        if depth >= c.seat_depth_m - c.seat_tolerance_m {
-            self.enter(State::Done { depth }, now);
+        if to_seat <= c.seat_tolerance_m {
+            self.enter(State::Done, now);
         }
         aim
     }
 
-    fn hold_seated(&self, socket: &Socket, depth: f64) -> Aim {
+    /// Seated: hold the seat; giving way to the push along the axis too lets the connector settle unloaded.
+    fn hold_seated(&self, socket: &Socket, push: Vector3<f64>) -> Aim {
+        let along = socket.axis * push.dot(&socket.axis);
         Aim {
-            point: socket.mouth + socket.axis * depth,
+            point: socket.mouth + socket.axis * self.seat_depth_m,
             axis: socket.axis,
-            velocity: socket.velocity,
+            velocity: self.carried(socket, push) - along * self.config.give_way_m_s_per_n,
             max_speed: self.config.track_speed_m_s,
         }
+    }
+
+    /// In the socket: the socket's motion across its axis (along it, the sprung carrier only gives way to
+    /// our push), and giving way to the contact force across the axis so the rails guide the plug.
+    fn carried(&self, socket: &Socket, push: Vector3<f64>) -> Vector3<f64> {
+        across(socket.velocity, socket.axis)
+            - across(push, socket.axis) * self.config.give_way_m_s_per_n
     }
 
     /// Safe stop in contact: back out along the plug axis while the axial force is above the release bound.
