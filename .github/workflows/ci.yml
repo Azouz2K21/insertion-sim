@@ -1,0 +1,37 @@
+name: ci
+on: push
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: cargo test
+      - name: Python tool tests
+        run: python -m pytest -q tools/tests
+      - run: cargo build --release
+      - name: Smoke suite (each scenario twice, hashes compared, criteria checked)
+        if: hashFiles('scenarios/*.toml') != ''
+        run: python tools/run.py scenarios/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
+      - name: Report
+        if: always() && hashFiles('out/*/*/summary.json') != ''
+        run: python tools/report.py out --sweep --every-run
+      - uses: actions/upload-artifact@v7
+        if: always() && hashFiles('out/*/*/summary.json') != ''
+        with:
+          name: smoke-report
+          path: |
+            out/**/*.html
+            out/**/*.json
+            out/**/*.log

@@ -44,3 +44,9 @@ def test_sweep_page_links_failed_runs(tmp_path):
     assert "Coverage" in html and 'href="nominal/2/report.html"' in html
     assert (tmp_path / "nominal" / "2" / "report.html").exists()
     assert not (tmp_path / "nominal" / "1" / "report.html").exists()
+
+
+def test_sweep_page_with_every_run_page(tmp_path):
+    test_sweep.write(tmp_path, "nominal", 1, 100.0)
+    synth.write_run(tmp_path / "nominal" / "1" / "run.mcap", duration_s=6.0)
+    assert 'href="nominal/1/report.html"' in report.sweep_page(tmp_path, every_run=True).read_text()

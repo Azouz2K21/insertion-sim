@@ -135,8 +135,8 @@ def run_page(folder: Path) -> Path:
     return out
 
 
-def sweep_page(out_dir: Path) -> Path:
-    """Writes out_dir/report.html for every summary under it, with run pages for the failed runs."""
+def sweep_page(out_dir: Path, every_run: bool = False) -> Path:
+    """Writes out_dir/report.html for every summary under it, with run pages for the failed runs (or all)."""
     summaries = sweep.load(out_dir)
     result = sweep.analyse(summaries)
     verdicts = table([[name, s["runs"], s["failed_seeds"], fmt(s["push_p95_n"]), fmt(s["push_limit_n"]),
@@ -149,12 +149,13 @@ def sweep_page(out_dir: Path) -> Path:
     distributions = table(dist_rows, ["scenario", "metric", "n", "median", "p95", "max"])
     links = []
     for s in summaries:
-        if not s.get("passed") and (out_dir / s["scenario"] / str(s["seed"]) / "run.mcap").exists():
+        if (every_run or not s.get("passed")) and (out_dir / s["scenario"] / str(s["seed"]) / "run.mcap").exists():
             run_page(out_dir / s["scenario"] / str(s["seed"]))
             href = f"{s['scenario']}/{s['seed']}/report.html"
-            links.append(f'<li><a href="{href}">{html.escape(s["scenario"])} seed {s["seed"]}</a></li>')
+            verdict = "pass" if s.get("passed") else "FAIL"
+            links.append(f'<li><a href="{href}">{html.escape(s["scenario"])} seed {s["seed"]}</a> {verdict}</li>')
     body = "<h2>Verdict</h2>" + verdicts + "<h2>Coverage</h2>" + coverage + "<h2>Distributions</h2>" + \
-        distributions + "<h2>Failed runs</h2><ul>" + "".join(links) + "</ul>"
+        distributions + "<h2>Runs</h2><ul>" + "".join(links) + "</ul>"
     out = out_dir / "report.html"
     out.write_text(page("Sweep", body), encoding="utf-8")
     return out
@@ -164,8 +165,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="a run folder (run.mcap) or, with --sweep, the output folder")
     parser.add_argument("--sweep", action="store_true", help="report every run under the folder")
+    parser.add_argument("--every-run", action="store_true", help="with --sweep: a page for each run, not only failed")
     args = parser.parse_args(argv)
-    print(sweep_page(args.folder) if args.sweep else run_page(args.folder))
+    print(sweep_page(args.folder, args.every_run) if args.sweep else run_page(args.folder))
     return 0
 
 

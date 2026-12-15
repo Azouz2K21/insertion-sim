@@ -51,3 +51,7 @@ def test_coverage_matrix_counts_outcomes_per_fault(tmp_path):
             "error": 0} in rows
     assert sweep.main([str(tmp_path)]) == 1
     assert (tmp_path / "sweep.json").exists()
+
+
+def test_an_empty_sweep_fails(tmp_path):
+    assert sweep.main([str(tmp_path)]) == 1

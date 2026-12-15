@@ -56,7 +56,11 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path, help="folder with <scenario>/<seed>/summary.json")
     args = parser.parse_args(argv)
-    result = analyse(load(args.out))
+    summaries = load(args.out)
+    if not summaries:
+        print(f"no runs under {args.out}")
+        return 1
+    result = analyse(summaries)
     (args.out / "sweep.json").write_text(json.dumps(result, indent=2) + "\n")
     for name, s in result["scenarios"].items():
         print(f"{name}: {s['runs']} runs, failed seeds {s['failed_seeds']}, push p95 {s['push_p95_n']}, "

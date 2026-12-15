@@ -1,0 +1,36 @@
+name: nightly
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Seeds per scenario
+        default: "200"
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: cargo build --release
+      - name: Seed sweep over every scenario
+        run: python tools/run.py scenarios/*.toml --seeds "${{ inputs.seeds || '200' }}" --jobs 4 > run.txt || true
+      - name: Coverage matrix, distributions and verdict
+        run: |
+          status=0
+          python tools/sweep.py out > sweep.txt || status=$?
+          { echo '```'; cat sweep.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - name: Report
+        if: always()
+        run: python tools/report.py out --sweep
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-report
+          path: |
+            out/**/*.html
+            out/**/*.json
