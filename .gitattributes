@@ -3,5 +3,6 @@
 *.obj binary
 *.png binary
 *.gif binary
+*.mp4 binary
 *.mcap binary
 *.bin binary
