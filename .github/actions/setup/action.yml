@@ -32,5 +32,5 @@ runs:
       run: |
         uv venv --python 3.12 .venv
         bin=$([ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin)
-        uv pip install --python ".venv/$bin/python" -r tools/requirements.txt
+        uv pip install --python .venv -r tools/requirements.txt
         echo "$GITHUB_WORKSPACE/.venv/$bin" >> "$GITHUB_PATH"
