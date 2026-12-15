@@ -51,3 +51,8 @@ Each found by running the robot against the real sim (`python tools/run.py scena
 - Symptom: one nominal seed in 200 read a single 136 N push exactly at 20 mm deep, where the lead-in meets the rail.
 - Cause: lead-in and rail met flush; the payload, pressed a little into the zero-clearance rail, met the rail's end face as a contact.
 - Fix: the lead-in ends 0.05 mm above the rail, so the payload steps down onto the rail instead of into its end.
+
+## 11. Impaired arm dragged by the moving socket after a safe stop (found by the nightly sweep)
+- Symptom: 3 of 1600 nightly runs (stuck_joint seed 53, torque_limit seeds 53 and 85) stopped 48-53 mm deep, joints still at 17-27 mrad/s and rails at up to 137 N, so `safe_abort` failed its at-rest test.
+- Cause: holding still inside a socket that breathes and beats is impossible without fighting it: the rails carry the plug and the socket drags the arm through its drives; it never settles, and riding it is worse for an impaired arm (a stuck joint's motion is not what the model commands: rails rose to 374 N).
+- Fix: sound arms ride the socket in place giving way to contact (rails 6-13 N, down from up to 86 N), impaired arms hold still; at rest now also means moving only with the socket (tools/check.py, docs/architecture.md).
