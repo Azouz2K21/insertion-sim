@@ -1,0 +1,461 @@
+//! Safe wrappers over the MuJoCo C library: the only `unsafe` code of the simulator.
+
+#[allow(
+    non_camel_case_types,
+    non_snake_case,
+    non_upper_case_globals,
+    dead_code,
+    clippy::all
+)]
+mod ffi;
+
+use std::ffi::{CStr, CString};
+use std::path::Path;
+use std::ptr::NonNull;
+
+/// Kinds of named MuJoCo objects.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Obj {
+    Body,
+    Joint,
+    Geom,
+    Site,
+    Key,
+}
+
+impl Obj {
+    fn raw(self) -> ffi::mjtObj {
+        match self {
+            Obj::Body => ffi::mjtObj_mjOBJ_BODY,
+            Obj::Joint => ffi::mjtObj_mjOBJ_JOINT,
+            Obj::Geom => ffi::mjtObj_mjOBJ_GEOM,
+            Obj::Site => ffi::mjtObj_mjOBJ_SITE,
+            Obj::Key => ffi::mjtObj_mjOBJ_KEY,
+        }
+    }
+}
+
+/// Version string of the linked MuJoCo library.
+pub fn version() -> String {
+    // SAFETY: MuJoCo returns a pointer to a static NUL-terminated string.
+    unsafe { CStr::from_ptr(ffi::mj_versionString()) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// A compiled MuJoCo model; freed on drop.
+pub struct Model {
+    ptr: NonNull<ffi::mjModel>,
+}
+
+// SAFETY: the model is plain heap memory with no thread affinity; it is moved between threads, never shared.
+unsafe impl Send for Model {}
+
+impl Model {
+    /// Load and compile an MJCF file.
+    pub fn from_xml(path: &Path) -> Result<Model, String> {
+        let c_path = CString::new(path.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
+        let mut err = [0 as std::os::raw::c_char; 1000];
+        // SAFETY: the path is NUL-terminated and the error buffer length is passed with it.
+        let raw = unsafe {
+            ffi::mj_loadXML(
+                c_path.as_ptr(),
+                std::ptr::null(),
+                err.as_mut_ptr(),
+                err.len() as i32,
+            )
+        };
+        NonNull::new(raw).map(|ptr| Model { ptr }).ok_or_else(|| {
+            // SAFETY: MuJoCo writes a NUL-terminated message into the buffer.
+            unsafe { CStr::from_ptr(err.as_ptr()) }
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+
+    fn raw(&self) -> &ffi::mjModel {
+        // SAFETY: the pointer is valid from load until drop.
+        unsafe { self.ptr.as_ref() }
+    }
+
+    fn raw_mut(&mut self) -> &mut ffi::mjModel {
+        // SAFETY: as in `raw`, and `&mut self` makes the access exclusive.
+        unsafe { self.ptr.as_mut() }
+    }
+
+    /// Number of position coordinates.
+    pub fn nq(&self) -> usize {
+        self.raw().nq as usize
+    }
+
+    /// Number of degrees of freedom.
+    pub fn nv(&self) -> usize {
+        self.raw().nv as usize
+    }
+
+    /// Id of a named object, if it exists.
+    pub fn id(&self, kind: Obj, name: &str) -> Option<usize> {
+        let c_name = CString::new(name).ok()?;
+        // SAFETY: the model is valid and the name NUL-terminated.
+        let id = unsafe { ffi::mj_name2id(self.ptr.as_ptr(), kind.raw(), c_name.as_ptr()) };
+        usize::try_from(id).ok()
+    }
+
+    /// Physics time step, s.
+    pub fn timestep(&self) -> f64 {
+        self.raw().opt.timestep
+    }
+
+    /// Set the physics time step, s.
+    pub fn set_timestep(&mut self, dt: f64) {
+        self.raw_mut().opt.timestep = dt;
+    }
+
+    /// Body of each geom.
+    pub fn geom_body(&self) -> &[i32] {
+        let m = self.raw();
+        // SAFETY: MuJoCo allocates ngeom entries.
+        unsafe { std::slice::from_raw_parts(m.geom_bodyid, m.ngeom as usize) }
+    }
+
+    /// Contact priority of each geom.
+    pub fn geom_priority(&self) -> &[i32] {
+        let m = self.raw();
+        // SAFETY: MuJoCo allocates ngeom entries.
+        unsafe { std::slice::from_raw_parts(m.geom_priority, m.ngeom as usize) }
+    }
+
+    /// Friction of each geom: sliding, torsional, rolling (3 per geom).
+    pub fn geom_friction_mut(&mut self) -> &mut [f64] {
+        let m = self.raw_mut();
+        // SAFETY: MuJoCo allocates 3 * ngeom entries; `&mut self` makes the access exclusive.
+        unsafe { std::slice::from_raw_parts_mut(m.geom_friction, 3 * m.ngeom as usize) }
+    }
+
+    /// Viscous damping of each degree of freedom, N m s/rad or N s/m.
+    pub fn dof_damping_mut(&mut self) -> &mut [f64] {
+        let m = self.raw_mut();
+        // SAFETY: MuJoCo allocates nv entries; `&mut self` makes the access exclusive.
+        unsafe { std::slice::from_raw_parts_mut(m.dof_damping, m.nv as usize) }
+    }
+
+    /// Position address of a joint in qpos.
+    pub fn joint_qpos_adr(&self, joint: usize) -> usize {
+        let m = self.raw();
+        // SAFETY: MuJoCo allocates njnt entries.
+        let adr = unsafe { std::slice::from_raw_parts(m.jnt_qposadr, m.njnt as usize) };
+        adr[joint] as usize
+    }
+
+    /// Velocity address of a joint in qvel.
+    pub fn joint_dof_adr(&self, joint: usize) -> usize {
+        let m = self.raw();
+        // SAFETY: MuJoCo allocates njnt entries.
+        let adr = unsafe { std::slice::from_raw_parts(m.jnt_dofadr, m.njnt as usize) };
+        adr[joint] as usize
+    }
+
+    /// Index of a mocap body in mocap_pos, if the body is one.
+    pub fn mocap_index(&self, body: usize) -> Option<usize> {
+        let m = self.raw();
+        // SAFETY: MuJoCo allocates nbody entries.
+        let ids = unsafe { std::slice::from_raw_parts(m.body_mocapid, m.nbody as usize) };
+        usize::try_from(ids[body]).ok()
+    }
+
+    /// Address of a sensor in sensordata.
+    pub fn sensor_adr(&self, sensor: usize) -> usize {
+        let m = self.raw();
+        // SAFETY: MuJoCo allocates nsensor entries.
+        let adr = unsafe { std::slice::from_raw_parts(m.sensor_adr, m.nsensor as usize) };
+        adr[sensor] as usize
+    }
+}
+
+impl Drop for Model {
+    fn drop(&mut self) {
+        // SAFETY: the pointer came from mj_loadXML and is freed once.
+        unsafe { ffi::mj_deleteModel(self.ptr.as_ptr()) }
+    }
+}
+
+/// Simulation state for one model; freed on drop.
+pub struct Data {
+    ptr: NonNull<ffi::mjData>,
+    model: *const ffi::mjModel,
+    sizes: Sizes,
+}
+
+// SAFETY: as for `Model`: plain heap memory, moved between threads, never shared.
+unsafe impl Send for Data {}
+
+#[derive(Clone, Copy)]
+struct Sizes {
+    nq: usize,
+    nv: usize,
+    nbody: usize,
+    nsite: usize,
+    nmocap: usize,
+    nsensordata: usize,
+    nkey: usize,
+}
+
+impl Data {
+    /// Allocate the state of a model, at the model's default pose.
+    pub fn new(model: &Model) -> Data {
+        let m = model.raw();
+        // SAFETY: the model is valid.
+        let raw = unsafe { ffi::mj_makeData(model.ptr.as_ptr()) };
+        let sizes = Sizes {
+            nq: m.nq as usize,
+            nv: m.nv as usize,
+            nbody: m.nbody as usize,
+            nsite: m.nsite as usize,
+            nmocap: m.nmocap as usize,
+            nsensordata: m.nsensordata as usize,
+            nkey: m.nkey as usize,
+        };
+        Data {
+            ptr: NonNull::new(raw).expect("mj_makeData out of memory"),
+            model: model.ptr.as_ptr(),
+            sizes,
+        }
+    }
+
+    fn check(&self, model: &Model) {
+        assert!(
+            std::ptr::eq(self.model, model.ptr.as_ptr()),
+            "data used with another model"
+        );
+    }
+
+    fn raw(&self) -> &ffi::mjData {
+        // SAFETY: the pointer is valid from creation until drop.
+        unsafe { self.ptr.as_ref() }
+    }
+
+    fn slice(&self, ptr: *const f64, len: usize) -> &[f64] {
+        // SAFETY: callers pass a buffer of this data with the length MuJoCo allocated for it.
+        unsafe { std::slice::from_raw_parts(ptr, len) }
+    }
+
+    fn slice_mut(&mut self, ptr: *mut f64, len: usize) -> &mut [f64] {
+        // SAFETY: as in `slice`; `&mut self` makes the access exclusive.
+        unsafe { std::slice::from_raw_parts_mut(ptr, len) }
+    }
+
+    /// Reset to a keyframe of the model.
+    pub fn reset_to_key(&mut self, model: &Model, key: usize) {
+        self.check(model);
+        assert!(key < self.sizes.nkey, "no keyframe {key}");
+        // SAFETY: model and data belong together and the key exists.
+        unsafe { ffi::mj_resetDataKeyframe(model.ptr.as_ptr(), self.ptr.as_ptr(), key as i32) }
+    }
+
+    /// Compute every derived quantity of the current state without advancing time.
+    pub fn forward(&mut self, model: &Model) {
+        self.check(model);
+        // SAFETY: model and data belong together.
+        unsafe { ffi::mj_forward(model.ptr.as_ptr(), self.ptr.as_ptr()) }
+    }
+
+    /// Compute body and site poses of the current qpos only.
+    pub fn kinematics(&mut self, model: &Model) {
+        self.check(model);
+        // SAFETY: model and data belong together.
+        unsafe { ffi::mj_kinematics(model.ptr.as_ptr(), self.ptr.as_ptr()) }
+    }
+
+    /// Advance one physics step.
+    pub fn step(&mut self, model: &Model) {
+        self.check(model);
+        // SAFETY: model and data belong together.
+        unsafe { ffi::mj_step(model.ptr.as_ptr(), self.ptr.as_ptr()) }
+    }
+
+    /// Joint positions.
+    pub fn qpos(&self) -> &[f64] {
+        self.slice(self.raw().qpos, self.sizes.nq)
+    }
+
+    /// Joint positions, writable.
+    pub fn qpos_mut(&mut self) -> &mut [f64] {
+        let (p, n) = (self.raw().qpos, self.sizes.nq);
+        self.slice_mut(p, n)
+    }
+
+    /// Joint velocities.
+    pub fn qvel(&self) -> &[f64] {
+        self.slice(self.raw().qvel, self.sizes.nv)
+    }
+
+    /// Bias forces (gravity, Coriolis) per degree of freedom.
+    pub fn qfrc_bias(&self) -> &[f64] {
+        self.slice(self.raw().qfrc_bias, self.sizes.nv)
+    }
+
+    /// Applied generalized forces, kept until changed.
+    pub fn qfrc_applied_mut(&mut self) -> &mut [f64] {
+        let (p, n) = (self.raw().qfrc_applied, self.sizes.nv);
+        self.slice_mut(p, n)
+    }
+
+    /// Body positions in the world frame (3 per body).
+    pub fn xpos(&self) -> &[f64] {
+        self.slice(self.raw().xpos, 3 * self.sizes.nbody)
+    }
+
+    /// Site positions in the world frame (3 per site).
+    pub fn site_xpos(&self) -> &[f64] {
+        self.slice(self.raw().site_xpos, 3 * self.sizes.nsite)
+    }
+
+    /// Site orientations as row-major rotation matrices (9 per site).
+    pub fn site_xmat(&self) -> &[f64] {
+        self.slice(self.raw().site_xmat, 9 * self.sizes.nsite)
+    }
+
+    /// Sensor outputs.
+    pub fn sensordata(&self) -> &[f64] {
+        self.slice(self.raw().sensordata, self.sizes.nsensordata)
+    }
+
+    /// Mocap body positions (3 per mocap body).
+    pub fn mocap_pos_mut(&mut self) -> &mut [f64] {
+        let (p, n) = (self.raw().mocap_pos, 3 * self.sizes.nmocap);
+        self.slice_mut(p, n)
+    }
+
+    /// Mocap body orientations as quaternions w, x, y, z (4 per mocap body).
+    pub fn mocap_quat_mut(&mut self) -> &mut [f64] {
+        let (p, n) = (self.raw().mocap_quat, 4 * self.sizes.nmocap);
+        self.slice_mut(p, n)
+    }
+
+    /// Number of active contacts.
+    pub fn ncon(&self) -> usize {
+        self.raw().ncon as usize
+    }
+
+    /// Geoms of contact `i`; geom 0 to geom 1 is the normal direction.
+    pub fn contact_geoms(&self, i: usize) -> [i32; 2] {
+        assert!(i < self.ncon());
+        // SAFETY: MuJoCo holds ncon contacts in this array.
+        unsafe { (*self.raw().contact.add(i)).geom }
+    }
+
+    /// Force of contact `i` on geom 1 from geom 0, in the world frame.
+    pub fn contact_force_world(&self, model: &Model, i: usize) -> [f64; 3] {
+        self.check(model);
+        assert!(i < self.ncon());
+        let mut f = [0.0; 6];
+        // SAFETY: model and data belong together, the contact exists and the result buffer holds 6 numbers.
+        let frame = unsafe {
+            ffi::mj_contactForce(
+                model.ptr.as_ptr(),
+                self.ptr.as_ptr(),
+                i as i32,
+                f.as_mut_ptr(),
+            );
+            (*self.raw().contact.add(i)).frame
+        };
+        std::array::from_fn(|k| f[0] * frame[k] + f[1] * frame[3 + k] + f[2] * frame[6 + k])
+    }
+
+    /// Add a force and torque acting at a world point on a body to qfrc_applied.
+    pub fn apply_force(&mut self, model: &Model, force: [f64; 3], point: [f64; 3], body: usize) {
+        self.check(model);
+        assert!(body < self.sizes.nbody);
+        let torque = [0.0; 3];
+        let target = self.raw().qfrc_applied;
+        // SAFETY: model and data belong together, the body exists and the target holds nv numbers.
+        unsafe {
+            ffi::mj_applyFT(
+                model.ptr.as_ptr(),
+                self.ptr.as_ptr(),
+                force.as_ptr(),
+                torque.as_ptr(),
+                point.as_ptr(),
+                body as i32,
+                target,
+            )
+        }
+    }
+
+    /// Linear velocity of a site in the world frame.
+    pub fn site_linear_velocity(&self, model: &Model, site: usize) -> [f64; 3] {
+        self.check(model);
+        assert!(site < self.sizes.nsite);
+        let mut v = [0.0; 6];
+        // SAFETY: model and data belong together, the site exists and the result buffer holds 6 numbers.
+        unsafe {
+            ffi::mj_objectVelocity(
+                model.ptr.as_ptr(),
+                self.ptr.as_ptr(),
+                Obj::Site.raw(),
+                site as i32,
+                v.as_mut_ptr(),
+                0,
+            )
+        };
+        [v[3], v[4], v[5]]
+    }
+}
+
+impl Drop for Data {
+    fn drop(&mut self) {
+        // SAFETY: the pointer came from mj_makeData and is freed once.
+        unsafe { ffi::mj_deleteData(self.ptr.as_ptr()) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell() -> Model {
+        Model::from_xml(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/cell.xml"))
+            .unwrap()
+    }
+
+    #[test]
+    fn version_is_4_1() {
+        assert!(version().starts_with("4.1"), "{}", version());
+    }
+
+    #[test]
+    fn bad_path_reports_an_error() {
+        assert!(Model::from_xml(Path::new("no/such/file.xml")).is_err());
+    }
+
+    #[test]
+    fn cell_loads_with_names() {
+        let m = cell();
+        assert_eq!((m.nq(), m.nv()), (9, 9));
+        for site in ["flange", "ft", "plug_tip", "socket_mouth", "socket_seat"] {
+            assert!(m.id(Obj::Site, site).is_some(), "{site}");
+        }
+        assert!(m.id(Obj::Body, "nothing").is_none());
+        assert!(m.mocap_index(m.id(Obj::Body, "anchor").unwrap()).is_some());
+    }
+
+    #[test]
+    fn free_fall_of_the_arm_moves_it() {
+        let m = cell();
+        let mut d = Data::new(&m);
+        d.reset_to_key(&m, m.id(Obj::Key, "start").unwrap());
+        let q0 = d.qpos()[1];
+        for _ in 0..200 {
+            d.step(&m);
+        }
+        assert!((d.qpos()[1] - q0).abs() > 1e-3);
+    }
+
+    #[test]
+    #[should_panic(expected = "another model")]
+    fn data_refuses_another_model() {
+        let (a, b) = (cell(), cell());
+        let mut d = Data::new(&a);
+        d.step(&b);
+    }
+}
