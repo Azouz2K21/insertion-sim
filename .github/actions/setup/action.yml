@@ -1,5 +1,5 @@
 name: setup
-description: Rust toolchain, MuJoCo 4.1.0 and the Python tools
+description: Rust toolchain, MuJoCo 4.1.0 and the Python tools, on Linux or Windows
 runs:
   using: composite
   steps:
@@ -8,6 +8,7 @@ runs:
         components: rustfmt, clippy
     - uses: Swatinem/rust-cache@v2
     - name: MuJoCo 4.1.0 from the official release, checked against its sha256
+      if: runner.os == 'Linux'
       shell: bash
       run: |
         curl -sSLo "$RUNNER_TEMP/mujoco.tar.gz" https://github.com/google-deepmind/mujoco/releases/download/4.1.0/mujoco-4.1.0-linux-x86_64.tar.gz
@@ -15,10 +16,21 @@ runs:
         tar -xzf "$RUNNER_TEMP/mujoco.tar.gz" -C "$RUNNER_TEMP"
         echo "MUJOCO_DIR=$RUNNER_TEMP/mujoco-4.1.0" >> "$GITHUB_ENV"
         echo "LD_LIBRARY_PATH=$RUNNER_TEMP/mujoco-4.1.0/lib" >> "$GITHUB_ENV"
+    - name: MuJoCo 4.1.0 for Windows from the official release, checked against its sha256
+      if: runner.os == 'Windows'
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        curl -sSLo mujoco.zip https://github.com/google-deepmind/mujoco/releases/download/4.1.0/mujoco-4.1.0-windows-x86_64.zip
+        echo "1c5c6ec5da048e242082ea794e92fc52fe4bb0e90f4cf474407b233edc52e748  mujoco.zip" | sha256sum -c -
+        unzip -q mujoco.zip -d mujoco-4.1.0
+        echo "MUJOCO_DIR=$RUNNER_TEMP\mujoco-4.1.0" >> "$GITHUB_ENV"
+        echo "$RUNNER_TEMP\mujoco-4.1.0\bin" >> "$GITHUB_PATH"
     - uses: astral-sh/setup-uv@v10.4.2
     - name: Python tools
       shell: bash
       run: |
         uv venv --python 3.12 .venv
-        uv pip install --python .venv/bin/python -r tools/requirements.txt
-        echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+        bin=$([ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin)
+        uv pip install --python ".venv/$bin/python" -r tools/requirements.txt
+        echo "$GITHUB_WORKSPACE/.venv/$bin" >> "$GITHUB_PATH"
