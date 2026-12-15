@@ -835,6 +835,7 @@ dependencies = [
 name = "sim"
 version = "0.1.0"
 dependencies = [
+ "proto",
  "rand",
  "rand_chacha",
  "rand_distr",

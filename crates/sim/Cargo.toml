@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Simulated hardware of the insertion cell: MuJoCo physics, device models, faults, bus server, MCAP log"
 
 [dependencies]
+proto = { path = "../proto" }
 rand = "0.9"
 rand_chacha = "0.9"
 rand_distr = "0.5"
