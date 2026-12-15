@@ -14,10 +14,12 @@ import runlog
 SEATED_TOLERANCE_MM = 0.5  # seated: insertion depth within this of the seat depth
 REST_SPEED_RAD_S = 0.01  # at rest: every joint slower than this
 ABORT_FORCE_N = 5.0  # safe abort: axial force under this at the end
+FINAL_S = 0.1  # final side load: mean over the end of the run
 LIMITS = {
     "max_push_n": "peak_push_n",
     "max_insert_time_s": "insertion_time_s",
     "max_final_position_error_mm": "final_position_error_mm",
+    "max_final_side_load_n": "final_side_load_n",
     "max_misalignment_deg": "misalignment_deg",
     "max_tracking_rms_mm": "tracking_rms_mm",
     "max_tracking_max_mm": "tracking_max_mm",
@@ -72,10 +74,12 @@ def evaluate(records, criteria) -> dict:
         seated_at = next((t.sim_time_ns for t in truths if t.sim_time_ns >= insert_start and seated(t)), None)
     tracking = [lateral_m(t) * 1000 for t in truths if state(t.sim_time_ns) in ("Align", "Insert")]
     last = truths[-1]
+    end = [t.lateral_force_n for t in truths if t.sim_time_ns >= last.sim_time_ns - FINAL_S * 1e9]
     metrics = {
         "peak_push_n": max(t.axial_force_n for t in truths),
         "insertion_time_s": (seated_at - insert_start) / 1e9 if seated_at is not None else None,
         "final_position_error_mm": math.hypot(last.insertion_depth_m - run.seat_depth_m, lateral_m(last)) * 1000,
+        "final_side_load_n": sum(end) / len(end),
         "misalignment_deg": misalignment_deg(last),
         "tracking_rms_mm": math.sqrt(sum(e * e for e in tracking) / len(tracking)) if tracking else None,
         "tracking_max_mm": max(tracking) if tracking else None,

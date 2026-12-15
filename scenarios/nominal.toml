@@ -41,6 +41,7 @@ expected_fault = ""
 max_push_n = 136.0
 max_insert_time_s = 7.5
 max_final_position_error_mm = 0.5
+max_final_side_load_n = 40.0
 max_misalignment_deg = 1.0
 max_tracking_rms_mm = 1.0
 max_tracking_max_mm = 2.0
