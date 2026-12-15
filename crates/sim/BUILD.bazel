@@ -59,3 +59,17 @@ rust_test(
     ],
     tags = ["exclusive"],
 )
+
+# The robot's Rust kinematics against MuJoCo at random joint vectors.
+rust_test(
+    name = "kinematics",
+    srcs = ["tests/kinematics.rs"],
+    data = ["//:models"],
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [
+        ":sim",
+        "//crates/controller",
+    ],
+)
