@@ -1,0 +1,2 @@
+# The bus and telemetry schema, shared by the Rust and Python builds.
+exports_files(["proto/insertion/v1/hal.proto"])

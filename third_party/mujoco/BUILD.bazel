@@ -1,0 +1,8 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
+# @mujoco//:mujoco (built by mujoco.BUILD) is what crates/sim links; this test proves it links and loads.
+rust_test(
+    name = "mj_version_test",
+    srcs = ["mj_version_test.rs"],
+    link_deps = ["@mujoco"],
+)

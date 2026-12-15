@@ -1,6 +1,8 @@
-// Generates the message and service code; protoc comes from the vendored binary so no install is needed.
+// Generates the message and service code; protoc comes from PROTOC if set (Bazel), else from the vendored binary.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    std::env::set_var("PROTOC", protoc_bin_vendored::protoc_bin_path()?);
+    if std::env::var_os("PROTOC").is_none() {
+        std::env::set_var("PROTOC", protoc_bin_vendored::protoc_bin_path()?);
+    }
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     tonic_prost_build::configure()
         .file_descriptor_set_path(out.join("insertion_descriptor.bin"))

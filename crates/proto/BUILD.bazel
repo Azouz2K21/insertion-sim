@@ -1,0 +1,25 @@
+load("@crates//:defs.bzl", "all_crate_deps")
+load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# Runs build.rs with Bazel's pinned protoc instead of the vendored one.
+cargo_build_script(
+    name = "build_script",
+    srcs = ["build.rs"],
+    build_script_env = {"PROTOC": "$(execpath @protoc//:bin/protoc)"},
+    data = ["//:proto/insertion/v1/hal.proto"],
+    tools = ["@protoc//:bin/protoc"],
+    deps = all_crate_deps(build = True),
+)
+
+rust_library(
+    name = "proto",
+    srcs = glob(["src/**/*.rs"]),
+    visibility = ["//visibility:public"],
+    deps = all_crate_deps(normal = True) + [":build_script"],
+)
+
+rust_test(
+    name = "proto_test",
+    crate = ":proto",
+)

@@ -1,0 +1,17 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+# One py_test per test file, each run by pytest through pytest_main.py.
+[py_test(
+    name = src.removesuffix(".py"),
+    srcs = [
+        "pytest_main.py",
+        src,
+    ],
+    args = ["$(rootpath %s)" % src],
+    data = glob(["*.py"]),
+    main = "pytest_main.py",
+    deps = [
+        "//tools",
+        "@pip_deps//pytest",
+    ],
+) for src in glob(["test_*.py"])]
