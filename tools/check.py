@@ -19,11 +19,11 @@ LIMITS = {
     "max_push_n": "peak_push_n",
     "max_insert_time_s": "insertion_time_s",
     "max_final_position_error_mm": "final_position_error_mm",
-    "max_final_side_load_n": "final_side_load_n",
     "max_misalignment_deg": "misalignment_deg",
     "max_tracking_rms_mm": "tracking_rms_mm",
     "max_tracking_max_mm": "tracking_max_mm",
 }
+REST_LIMITS = {"max_final_side_load_n": "final_side_load_n"}  # kept apart from LIMITS, whose six the report draws
 ABORT_LIMITS = ("max_push_n",)  # the only limits that apply to a safe_abort scenario
 
 
@@ -95,7 +95,7 @@ def evaluate(records, criteria) -> dict:
     else:
         outcome = "failure"
     checks = {"outcome": outcome == criteria.get("outcome", "success")}
-    for key, metric in LIMITS.items():
+    for key, metric in {**LIMITS, **REST_LIMITS}.items():
         if key in criteria and (outcome != "safe_abort" or key in ABORT_LIMITS):
             checks[key] = metrics[metric] is not None and metrics[metric] <= criteria[key]
     return {"outcome": outcome, "final_state": final.state, "fault": final.fault, "metrics": metrics,
