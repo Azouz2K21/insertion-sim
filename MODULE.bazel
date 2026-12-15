@@ -23,8 +23,11 @@ crate.from_cargo(
     cargo_lockfile = "//:Cargo.lock",
     manifests = [
         "//:Cargo.toml",
+        "//crates/controller:Cargo.toml",
         "//crates/hal:Cargo.toml",
         "//crates/proto:Cargo.toml",
+        "//crates/robot:Cargo.toml",
+        "//crates/sim:Cargo.toml",
     ],
     supported_platform_triples = ["x86_64-unknown-linux-gnu"],
 )
@@ -36,6 +39,7 @@ python.toolchain(
     python_version = "3.12.16",
 )
 
+# tools/requirements_lock.txt is made from tools/requirements.txt by the command in .github/workflows/bazel.yml.
 pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
 pip.parse(
     hub_name = "pip_deps",

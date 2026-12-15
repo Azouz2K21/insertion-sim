@@ -1,0 +1,59 @@
+load("@crates//:defs.bzl", "all_crate_deps")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+# build.rs only links MuJoCo from MUJOCO_DIR, so Bazel links @mujoco instead and skips it.
+# A relative CARGO_MANIFEST_DIR holds at compile time (exec root) and in the test runfiles.
+rust_library(
+    name = "sim",
+    srcs = glob(
+        ["src/**/*.rs"],
+        exclude = ["src/main.rs"],
+    ),
+    compile_data = ["//:scenarios"],
+    link_deps = ["@mujoco"],
+    proc_macro_deps = all_crate_deps(proc_macro = True),
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/sim"},
+    version = "0.1.0",
+    visibility = ["//visibility:public"],
+    deps = all_crate_deps(normal = True) + ["//crates/proto"],
+)
+
+rust_binary(
+    name = "sim_bin",
+    srcs = ["src/main.rs"],
+    proc_macro_deps = all_crate_deps(proc_macro = True),
+    version = "0.1.0",
+    deps = all_crate_deps(normal = True) + [
+        ":sim",
+        "//crates/proto",
+    ],
+)
+
+rust_test(
+    name = "sim_test",
+    crate = ":sim",
+    data = [
+        "//:models",
+        "//:scenarios",
+    ],
+    deps = all_crate_deps(normal_dev = True),
+)
+
+# Binds fixed ports 8371-8373, so it runs alone.
+rust_test(
+    name = "lockstep",
+    srcs = ["tests/lockstep.rs"],
+    compile_data = ["//:scenarios"],
+    data = [
+        "//:models",
+        "//:scenarios",
+    ],
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [
+        ":sim",
+        "//crates/proto",
+    ],
+    tags = ["exclusive"],
+)
