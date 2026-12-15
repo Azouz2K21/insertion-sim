@@ -1,0 +1,24 @@
+name: setup
+description: Rust toolchain, MuJoCo 4.1.0 and the Python tools
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+    - uses: Swatinem/rust-cache@v2
+    - name: MuJoCo 4.1.0 from the official release, checked against its sha256
+      shell: bash
+      run: |
+        curl -sSLo "$RUNNER_TEMP/mujoco.tar.gz" https://github.com/google-deepmind/mujoco/releases/download/4.1.0/mujoco-4.1.0-linux-x86_64.tar.gz
+        echo "37ccefc17bbd880239337c1a51622140b19287769130acb619ceccf921eae8a7  $RUNNER_TEMP/mujoco.tar.gz" | sha256sum -c -
+        tar -xzf "$RUNNER_TEMP/mujoco.tar.gz" -C "$RUNNER_TEMP"
+        echo "MUJOCO_DIR=$RUNNER_TEMP/mujoco-4.1.0" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$RUNNER_TEMP/mujoco-4.1.0/lib" >> "$GITHUB_ENV"
+    - uses: astral-sh/setup-uv@v10.4.2
+    - name: Python tools
+      shell: bash
+      run: |
+        uv venv --python 3.12 .venv
+        uv pip install --python .venv/bin/python -r tools/requirements.txt
+        echo "$PWD/.venv/bin" >> "$GITHUB_PATH"

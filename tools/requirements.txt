@@ -1,0 +1,7 @@
+grpcio-tools==1.86.1
+matplotlib==3.11.2
+mcap==1.7.0
+mcap-protobuf-support==0.6.0
+numpy==2.5.5
+protobuf==7.37.0
+pytest==9.2.0
