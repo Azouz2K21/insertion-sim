@@ -6,4 +6,3 @@ __pycache__/
 *.mcap
 !/results/**/*.mcap
 /bazel-*
-MODULE.bazel.lock

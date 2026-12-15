@@ -1,0 +1,21 @@
+load("@crates//:defs.bzl", "all_crate_deps")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+rust_binary(
+    name = "robot",
+    srcs = glob(["src/**/*.rs"]),
+    proc_macro_deps = all_crate_deps(proc_macro = True),
+    version = "0.1.0",
+    deps = all_crate_deps(normal = True) + [
+        "//crates/controller",
+        "//crates/hal",
+        "//crates/proto",
+    ],
+)
+
+rust_test(
+    name = "robot_test",
+    crate = ":robot",
+    data = ["//:models"],
+    deps = all_crate_deps(normal_dev = True),
+)

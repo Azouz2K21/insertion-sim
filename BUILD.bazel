@@ -1,2 +1,17 @@
-# The bus and telemetry schema, shared by the Rust and Python builds.
-exports_files(["proto/insertion/v1/hal.proto"])
+# The bus schema, robot model and scenarios, shared by the Rust and Python builds.
+exports_files([
+    "models/robot.toml",
+    "proto/insertion/v1/hal.proto",
+])
+
+filegroup(
+    name = "models",
+    srcs = glob(["models/**"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "scenarios",
+    srcs = glob(["scenarios/*.toml"]),
+    visibility = ["//visibility:public"],
+)

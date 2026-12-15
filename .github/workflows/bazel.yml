@@ -7,6 +7,14 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.11.32
+      - name: tools/requirements_lock.txt matches tools/requirements.txt
+        run: |
+          cp tools/requirements_lock.txt "$RUNNER_TEMP/lock.txt"
+          uv pip compile tools/requirements.txt --python-version 3.12 --python-platform x86_64-manylinux_2_28 --generate-hashes --no-header -o "$RUNNER_TEMP/lock.txt"
+          diff tools/requirements_lock.txt "$RUNNER_TEMP/lock.txt"
       - uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-version: 1.31.0
@@ -16,3 +24,10 @@ jobs:
           external-cache: true
       - run: bazel build //...
       - run: bazel test //...
+      - name: MODULE.bazel.lock is up to date
+        run: git diff --exit-code --stat MODULE.bazel.lock
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: module-lock
+          path: MODULE.bazel.lock

@@ -1,0 +1,33 @@
+load("@crates//:defs.bzl", "all_crate_deps")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "controller",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = ["//:models/robot.toml"],
+    proc_macro_deps = all_crate_deps(proc_macro = True),
+    version = "0.1.0",
+    visibility = ["//visibility:public"],
+    deps = all_crate_deps(normal = True) + ["//crates/hal"],
+)
+
+rust_test(
+    name = "controller_test",
+    crate = ":controller",
+    data = ["//:models"],
+    deps = all_crate_deps(normal_dev = True),
+)
+
+rust_test(
+    name = "closed_loop",
+    srcs = glob(["tests/closed_loop/*.rs"]),
+    crate_root = "tests/closed_loop/main.rs",
+    data = ["//:models"],
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [
+        ":controller",
+        "//crates/hal",
+    ],
+)
