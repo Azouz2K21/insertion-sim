@@ -11,51 +11,59 @@ max_joint_speed_rad_s = [2.0944, 2.0944, 3.1416, 3.1416, 3.1416, 3.1416]
 [encoders]
 counts_per_rev = 1048576                                # 2^20
 
+[socket]                                                # from models/cell.xml
+seat_depth_m = 0.229                                    # socket mouth to seat along the socket axis (sites socket_mouth and socket_seat)
+
 [controller]
 standoff_m = 0.02                # pre-insertion point on the socket axis, in front of the mouth
 approach_speed_m_s = 0.25        # tool speed cap in Approach
 track_speed_m_s = 0.05           # tool speed cap for corrections in Align, Insert and Done
 max_angular_speed_rad_s = 0.5
-gain_per_s = 4.0                 # proportional gain from pose error to tool twist
+gain_per_s = 8.0                 # pose error to tool twist: 8 /s halves the final error of 4 /s, 12 /s only adds tracker noise
 damping = 0.02                   # damped least squares lambda
 joint_accel_rad_s2 = 2.0         # limit on the change of joint velocity commands
 capture_m = 0.001                # Approach hands over to Align inside this distance
 align_tolerance_m = 0.0005
 align_tolerance_deg = 0.5
 align_settle_s = 0.2             # Align must hold the tolerances this long before Insert
-insert_speed_m_s = 0.015
+insert_speed_m_s = 0.10          # free rails: nothing to mate yet, the payload only slides
+mate_speed_m_s = 0.035           # lead-ins and connector zone: a stubbed pin or a caught edge must stop within the force margin
+entry_m = 0.02                   # slow until past the rails' 20 mm lead-ins
+mate_zone_m = 0.035              # slow from here to the seat: the pre-charge pin engages at 26 mm, 9 mm to slow down
+landing_per_s = 4.0              # near the seat the speed is this times the distance left
+insert_timeout_s = 6.0           # nominal insertion takes about 4.4 s; longer means jammed, never push forever
 slowdown_from_n = 20.0           # Insert speed falls linearly from here to zero at the push setpoint
 push_setpoint_n = 70.0           # 70 N push and 100 N abort leave 36 N under the 136 N limit for latency and stopping overshoot
 abort_force_n = 100.0
-seat_depth_m = 0.02              # plug tip past the socket mouth when seated
 seat_tolerance_m = 0.0002
+give_way_m_s_per_n = 0.0002     # in the socket the arm yields to contact at 0.2 mm/s per N: the zero-clearance rails guide it
 tare_s = 0.05                    # force sensor tared while holding still at the start
 backout_speed_m_s = 0.005        # safe stop: back out along the socket axis while in contact
 release_force_n = 5.0
 backout_max_m = 0.03
 tracker_alpha = 0.4              # alpha-beta filter on the 100 Hz socket tracker
 tracker_beta = 0.05
-end_hold_s = 0.5                 # the robot exits after Done or SafeStop has held this long
+end_hold_s = 1.0               # the robot exits after Done or SafeStop has held this long: the sprung carrier unloads in about 0.5 s
 
 [faults]
 frozen_hold_s = 0.02             # encoder counts unchanged this long while the joint is commanded
 moving_rad_s = 0.02              # a joint counts as commanded to move above this speed
-stuck_lag_rad = 0.01             # following error (leaky, see stuck_leak_s) that means a stuck joint
+stuck_lag_rad = 0.003            # following error (leaky, see stuck_leak_s) that means a stuck joint; healthy joints stay under 0.7 mrad
 stuck_leak_s = 0.5
-ft_free_limit_n = 15.0           # contact force allowed with the tip far from the socket
+ft_free_limit_n = 20.0           # contact force allowed with the tip far from the socket; the approach accelerating the 6.33 kg tool reads 13 N
 ft_plausible_n = 250.0           # no real contact can exceed this: the controller aborts at 100 N
 contact_clearance_m = 0.01       # the tip is far from the socket beyond this distance from the bore
 ft_hold_s = 0.01
 ft_max_age_s = 0.01              # normal age 2 ms (1 period)
 tracker_max_age_s = 0.04         # normal age up to 20 ms (5 periods plus the 10 ms tracker period)
-torque_hold_s = 0.02
+torque_hold_s = 0.05             # saturation this long; a stuck joint saturates its drive too, and its following error names it first
 loss_window = 50                 # cycles
 loss_tolerated = 2               # lost frames or commands tolerated per window
 
 [drives]
 rated_torque_nm = [330.0, 330.0, 150.0, 56.0, 56.0, 56.0]
-velocity_kp = [400.0, 400.0, 200.0, 40.0, 40.0, 40.0]   # N m per rad/s, to be tuned with the model
-velocity_ki = [4000.0, 4000.0, 2000.0, 400.0, 400.0, 400.0]
+velocity_kp = [1600.0, 1600.0, 800.0, 160.0, 160.0, 160.0]           # N m per rad/s: velocity loop near 25 Hz with the model's inertias
+velocity_ki = [64000.0, 64000.0, 32000.0, 6400.0, 6400.0, 6400.0]   # 40 times kp: holds a load change within a few tens of ms
 
 [tool]                                                  # from models/cell.xml
 flange_to_tip_m = [0.0005, 0.0, 0.3885]                 # plug tip in the flange frame; tip axes equal the flange axes

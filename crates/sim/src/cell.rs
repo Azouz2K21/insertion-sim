@@ -28,7 +28,7 @@ pub const RAIL_PRIORITY: i32 = 1;
 
 /// Connector sliding force on the payload along the socket axis (into the socket positive).
 ///
-/// `to_seat` is the plug tip's distance to the seat (m), `speed_in` its speed into the socket (m/s).
+/// `to_seat` is the plug tip's distance to the seat (m), `speed_in` its speed into the socket relative to it (m/s).
 pub fn connector_force(to_seat: f64, speed_in: f64) -> f64 {
     if to_seat > PRE_DEPTH {
         return 0.0;
@@ -100,6 +100,7 @@ impl Cell {
             data: Data::new(&model),
             model,
         };
+        cell.set_debris(false);
         cell.data.reset_to_key(&cell.model, key);
         cell.data.forward(&cell.model);
         cell.socket_rest = cell.socket();
@@ -114,6 +115,13 @@ impl Cell {
         let friction = self.model.geom_friction_mut();
         for g in rails {
             friction[3 * g] = mu;
+        }
+    }
+
+    /// Put the soft foreign object in the socket (it collides with the payload) or take it out.
+    pub fn set_debris(&mut self, present: bool) {
+        if let Some(g) = self.model.id(Obj::Geom, "debris") {
+            self.model.geom_contype_mut()[g] = i32::from(present);
         }
     }
 
@@ -148,7 +156,12 @@ impl Cell {
         }
         let axis = self.socket().axis(2);
         let tip = self.site(self.tip).position;
-        let speed_in = dot(self.data.site_linear_velocity(&self.model, self.tip), axis);
+        // Contacts slide with the tip's speed relative to the socket, which moves on its sprung carrier.
+        let relative = sub(
+            self.data.site_linear_velocity(&self.model, self.tip),
+            self.data.site_linear_velocity(&self.model, self.seat),
+        );
+        let speed_in = dot(relative, axis);
         self.connector_n = connector_force(self.to_seat(), speed_in);
         if self.connector_n != 0.0 {
             let f = axis.map(|a| a * self.connector_n);
@@ -269,6 +282,7 @@ impl Cell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hardware::default_models;
 
     fn cell() -> Cell {
         Cell::load(
@@ -294,9 +308,29 @@ mod tests {
         let d = sub(c.tip().position, rest.position);
         assert!((dot(d, rest.axis(2)) + 0.20).abs() < 1e-5, "{d:?}");
         assert!((dot(d, rest.axis(1)) + 0.10).abs() < 1e-5, "{d:?}");
-        assert!((c.to_seat() - 0.429).abs() < 1e-5);
-        assert!((c.seat_depth() - 0.229).abs() < 1e-6);
+        assert!((c.to_seat() - c.seat_depth() - 0.20).abs() < 1e-5);
         assert!((c.insertion_depth() + 0.20).abs() < 1e-5);
+    }
+
+    #[test]
+    fn seat_depth_of_robot_toml_is_the_model_seat() {
+        let text = std::fs::read_to_string(default_models().join("robot.toml")).unwrap();
+        let robot: toml::Table = text.parse().unwrap();
+        let seat = robot["socket"]["seat_depth_m"].as_float().unwrap();
+        assert!(
+            (cell().seat_depth() - seat).abs() < 1e-9,
+            "{}",
+            cell().seat_depth()
+        );
+    }
+
+    #[test]
+    fn debris_collides_only_when_asked() {
+        let mut c = cell();
+        let g = c.model.id(Obj::Geom, "debris").unwrap();
+        assert_eq!(c.model.geom_contype_mut()[g], 0);
+        c.set_debris(true);
+        assert_eq!(c.model.geom_contype_mut()[g], 1);
     }
 
     #[test]

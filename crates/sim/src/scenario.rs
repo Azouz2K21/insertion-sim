@@ -44,6 +44,9 @@ pub struct Socket {
     pub rpy_deg: [f64; 3],
     #[serde(default)]
     pub motion: Vec<Motion>,
+    /// A soft foreign object 24 mm before the seat.
+    #[serde(default)]
+    pub debris: bool,
 }
 
 /// One sine component of the socket carrier motion.

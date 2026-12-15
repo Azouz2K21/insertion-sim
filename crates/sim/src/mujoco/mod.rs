@@ -134,6 +134,13 @@ impl Model {
         unsafe { std::slice::from_raw_parts_mut(m.geom_friction, 3 * m.ngeom as usize) }
     }
 
+    /// Contact type bits of each geom (0: collides with nothing it does not accept).
+    pub fn geom_contype_mut(&mut self) -> &mut [i32] {
+        let m = self.raw_mut();
+        // SAFETY: MuJoCo allocates ngeom entries; `&mut self` makes the access exclusive.
+        unsafe { std::slice::from_raw_parts_mut(m.geom_contype, m.ngeom as usize) }
+    }
+
     /// Viscous damping of each degree of freedom, N m s/rad or N s/m.
     pub fn dof_damping_mut(&mut self) -> &mut [f64] {
         let m = self.raw_mut();

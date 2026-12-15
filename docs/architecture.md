@@ -73,7 +73,7 @@ Fault detection, each ending in `SafeStop` with the fault named in `ControllerSt
 | torque_limit | a drive reports `torque_limited` for longer than a hold time |
 | message_loss | `frame_lost`, or `applied_command_seq` behind `seq`, more than the tolerated count in a window |
 
-Safe state: velocity commands go to zero; if the payload is in contact it backs out along the socket axis at low speed until the axial force is under a small bound, then holds; drives stay enabled unless a joint cannot be measured (then drives off, brakes on).
+Safe state: velocity commands go to zero; if the payload is in contact it backs out along the socket axis at low speed until the axial force is under a small bound, then holds (after `force_limit` or `insert_timeout` the arm is healthy, so it pulls the payload out of the moving socket first); drives stay enabled unless a joint cannot be measured (then drives off, brakes on).
 
 ## Telemetry (MCAP, protobuf encoding)
 

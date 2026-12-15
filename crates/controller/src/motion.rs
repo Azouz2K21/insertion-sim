@@ -1,5 +1,6 @@
 //! Motion laws: tool twist toward an aim, insertion speed from force, joint acceleration limit.
 
+use crate::config::ControllerConfig;
 use hal::JOINTS;
 use nalgebra::{Isometry3, UnitQuaternion, Vector3, Vector6};
 
@@ -34,6 +35,11 @@ pub fn axis_error(from: &Vector3<f64>, to: &Vector3<f64>) -> Vector3<f64> {
     }
 }
 
+/// Part of `v` across the unit vector `axis`.
+pub fn across(v: Vector3<f64>, axis: Vector3<f64>) -> Vector3<f64> {
+    v - axis * v.dot(&axis)
+}
+
 fn clamp_norm(v: Vector3<f64>, max: f64) -> Vector3<f64> {
     let norm = v.norm();
     if norm > max {
@@ -61,6 +67,18 @@ pub fn aimed_pose(tip: &Isometry3<f64>, aim: &Aim) -> [f64; 7] {
     let turn = UnitQuaternion::from_scaled_axis(axis_error(&(tip.rotation * PLUG_AXIS), &aim.axis));
     let q = (turn * tip.rotation).into_inner();
     [aim.point.x, aim.point.y, aim.point.z, q.w, q.i, q.j, q.k]
+}
+
+/// Insertion speed at `depth` (seat at `seat`): slow in the lead-ins and connector zone, landing softly on the seat.
+pub fn depth_speed(depth: f64, seat: f64, c: &ControllerConfig) -> f64 {
+    let to_seat = seat - depth;
+    let free = depth > c.entry_m && to_seat > c.mate_zone_m;
+    let profile = if free {
+        c.insert_speed_m_s
+    } else {
+        c.mate_speed_m_s
+    };
+    profile.min(c.landing_per_s * to_seat.max(0.0))
 }
 
 /// Insertion speed: `full` below `slowdown_from_n`, falling linearly to zero at `push_setpoint_n`.
@@ -115,6 +133,23 @@ mod tests {
         let twist = track(&tip, &aim, 4.0, 0.5);
         assert!((twist - Vector6::new(0.05, 0.01, 0.0, 0.0, 0.0, 0.0)).norm() < 1e-12);
         assert_eq!(aimed_pose(&tip, &aim), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn across_drops_the_part_along_the_axis() {
+        let v = Vector3::new(0.02, 0.003, -0.001);
+        assert_eq!(across(v, Vector3::x()), Vector3::new(0.0, 0.003, -0.001));
+    }
+
+    #[test]
+    fn insert_is_slow_at_both_ends() {
+        let c = crate::config::test_config().controller;
+        let speed = |depth| depth_speed(depth, 0.229, &c);
+        assert_eq!(speed(-0.01), c.mate_speed_m_s);
+        assert_eq!(speed(0.1), c.insert_speed_m_s);
+        assert_eq!(speed(0.229 - c.mate_zone_m), c.mate_speed_m_s);
+        assert!((speed(0.227) - c.landing_per_s * 0.002).abs() < 1e-12);
+        assert_eq!(speed(0.23), 0.0);
     }
 
     #[test]

@@ -16,6 +16,7 @@ joint_positions_rad = [0.0, -1.57, 1.57, -1.57, -1.57, 0.0]   # replaced by the 
 [socket]                      # nominal socket pose in the robot base frame
 position_m = [0.80, 0.00, 0.40]
 rpy_deg = [0.0, 0.0, 0.0]
+# debris = true               # optional: a soft foreign object 24 mm before the seat (a jam)
 
 [[socket.motion]]             # periodic motion of the socket carrier, summed
 axis = [0.0, 0.0, 1.0]        # in the base frame

@@ -19,9 +19,16 @@ pub enum Fault {
     MessageLoss,
     /// Insertion force above the abort limit.
     ForceLimit,
+    /// Not seated within the insertion time limit.
+    InsertTimeout,
 }
 
 impl Fault {
+    /// Insertion faults (force limit, timeout) leave the arm and its sensors healthy: it may pull the plug out.
+    pub fn leaves_the_arm_healthy(self) -> bool {
+        matches!(self, Fault::ForceLimit | Fault::InsertTimeout)
+    }
+
     /// Name used in the status and the scenario files.
     pub fn name(self) -> &'static str {
         match self {
@@ -32,6 +39,7 @@ impl Fault {
             Fault::TorqueLimit => "torque_limit",
             Fault::MessageLoss => "message_loss",
             Fault::ForceLimit => "force_limit",
+            Fault::InsertTimeout => "insert_timeout",
         }
     }
 }

@@ -1415,6 +1415,7 @@ name = "sim"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "controller",
  "mcap",
  "prost",
  "proto",
