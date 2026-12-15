@@ -54,9 +54,16 @@ pub trait Bus {
 }
 
 /// Everything the controller needs, as one bound.
-pub trait Hal: Bus + Clock + Encoders + MotorDrivers + ForceTorqueSensor + TargetTracker + Diagnostics {}
+pub trait Hal:
+    Bus + Clock + Encoders + MotorDrivers + ForceTorqueSensor + TargetTracker + Diagnostics
+{
+}
 
-impl<T: Bus + Clock + Encoders + MotorDrivers + ForceTorqueSensor + TargetTracker + Diagnostics> Hal for T {}
+impl<
+        T: Bus + Clock + Encoders + MotorDrivers + ForceTorqueSensor + TargetTracker + Diagnostics,
+    > Hal for T
+{
+}
 
 /// Joint velocity command for all drives.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
