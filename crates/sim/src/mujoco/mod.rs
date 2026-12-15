@@ -309,6 +309,17 @@ impl Data {
         self.slice_mut(p, n)
     }
 
+    /// Applied Cartesian force then torque per body, at its centre of mass (6 per body), kept until changed.
+    pub fn xfrc_applied_mut(&mut self) -> &mut [f64] {
+        let (p, n) = (self.raw().xfrc_applied, 6 * self.sizes.nbody);
+        self.slice_mut(p, n)
+    }
+
+    /// Body centres of mass in the world frame (3 per body).
+    pub fn xipos(&self) -> &[f64] {
+        self.slice(self.raw().xipos, 3 * self.sizes.nbody)
+    }
+
     /// Body positions in the world frame (3 per body).
     pub fn xpos(&self) -> &[f64] {
         self.slice(self.raw().xpos, 3 * self.sizes.nbody)
@@ -371,23 +382,20 @@ impl Data {
         std::array::from_fn(|k| f[0] * frame[k] + f[1] * frame[3 + k] + f[2] * frame[6 + k])
     }
 
-    /// Add a force and torque acting at a world point on a body to qfrc_applied.
+    /// Add a force acting at a world point on a body to xfrc_applied: force sensors see it (they miss qfrc_applied).
     pub fn apply_force(&mut self, model: &Model, force: [f64; 3], point: [f64; 3], body: usize) {
         self.check(model);
         assert!(body < self.sizes.nbody);
-        let torque = [0.0; 3];
-        let target = self.raw().qfrc_applied;
-        // SAFETY: model and data belong together, the body exists and the target holds nv numbers.
-        unsafe {
-            ffi::mj_applyFT(
-                model.ptr.as_ptr(),
-                self.ptr.as_ptr(),
-                force.as_ptr(),
-                torque.as_ptr(),
-                point.as_ptr(),
-                body as i32,
-                target,
-            )
+        let c: [f64; 3] = std::array::from_fn(|k| point[k] - self.xipos()[3 * body + k]);
+        let torque = [
+            c[1] * force[2] - c[2] * force[1],
+            c[2] * force[0] - c[0] * force[2],
+            c[0] * force[1] - c[1] * force[0],
+        ];
+        let x = &mut self.xfrc_applied_mut()[6 * body..6 * body + 6];
+        for k in 0..3 {
+            x[k] += force[k];
+            x[3 + k] += torque[k];
         }
     }
 
@@ -425,6 +433,27 @@ mod tests {
     fn cell() -> Model {
         Model::from_xml(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/cell.xml"))
             .unwrap()
+    }
+
+    #[test]
+    fn force_sensor_feels_a_force_applied_to_a_body_below_it() {
+        // Two bodies welded to the world: no motion, so the sensor reads the static load only.
+        let xml = r#"<mujoco><worldbody><body name="a"><site name="s"/><geom size="0.1" mass="1"/>
+            <body name="b" pos="0 0 -0.3"><geom size="0.1" mass="1"/></body></body></worldbody>
+            <sensor><force site="s"/></sensor></mujoco>"#;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("two.xml");
+        std::fs::write(&path, xml).unwrap();
+        let model = Model::from_xml(&path).unwrap();
+        let b = model.id(Obj::Body, "b").unwrap();
+        let mut data = Data::new(&model);
+        data.forward(&model);
+        let before = data.sensordata()[..3].to_vec();
+        data.apply_force(&model, [30.0, 0.0, 0.0], [0.0, 0.0, -0.3], b);
+        data.forward(&model);
+        let felt: Vec<f64> = (0..3).map(|k| data.sensordata()[k] - before[k]).collect();
+        // The sensor reads the force the parent applies to hold the subtree: minus the applied force.
+        assert!((felt[0].abs() - 30.0).abs() < 1e-6 && felt[1].abs() < 1e-6 && felt[2].abs() < 1e-6, "{felt:?}");
     }
 
     #[test]
