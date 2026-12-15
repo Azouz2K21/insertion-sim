@@ -38,11 +38,11 @@ python.toolchain(
 
 pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
 pip.parse(
-    hub_name = "pypi",
+    hub_name = "pip_deps",
     python_version = "3.12.16",
     requirements_lock = "//tools:requirements_lock.txt",
 )
-use_repo(pip, "pypi")
+use_repo(pip, "pip_deps")
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 

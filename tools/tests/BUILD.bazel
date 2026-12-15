@@ -12,6 +12,6 @@ load("@rules_python//python:defs.bzl", "py_test")
     main = "pytest_main.py",
     deps = [
         "//tools",
-        "@pypi//pytest",
+        "@pip_deps//pytest",
     ],
 ) for src in glob(["test_*.py"])]

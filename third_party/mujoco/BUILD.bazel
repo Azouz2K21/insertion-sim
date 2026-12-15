@@ -4,5 +4,5 @@ load("@rules_rust//rust:defs.bzl", "rust_test")
 rust_test(
     name = "mj_version_test",
     srcs = ["mj_version_test.rs"],
-    deps = ["@mujoco"],
+    link_deps = ["@mujoco"],
 )

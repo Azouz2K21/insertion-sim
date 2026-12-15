@@ -9,11 +9,11 @@ py_library(
     data = ["//:proto/insertion/v1/hal.proto"],
     visibility = ["//tools/tests:__pkg__"],
     deps = [
-        "@pypi//grpcio_tools",
-        "@pypi//matplotlib",
-        "@pypi//mcap",
-        "@pypi//mcap_protobuf_support",
-        "@pypi//numpy",
-        "@pypi//protobuf",
+        "@pip_deps//grpcio_tools",
+        "@pip_deps//matplotlib",
+        "@pip_deps//mcap",
+        "@pip_deps//mcap_protobuf_support",
+        "@pip_deps//numpy",
+        "@pip_deps//protobuf",
     ],
 )
