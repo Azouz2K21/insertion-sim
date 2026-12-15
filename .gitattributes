@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.stl binary
+*.obj binary
+*.png binary
+*.gif binary
+*.mcap binary
+*.bin binary
