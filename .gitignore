@@ -1,0 +1,7 @@
+/target
+/build
+/out
+/.venv
+__pycache__/
+*.mcap
+!/results/**/*.mcap

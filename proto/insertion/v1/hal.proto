@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+// Messages between the robot software and the (simulated) hardware, plus the sim-only telemetry records.
+package insertion.v1;
+
+// One bus cycle per control period: the robot sends Command k, the hardware runs one period and answers SensorFrame k.
+service HardwareBus {
+  rpc Cycle(stream Command) returns (stream SensorFrame);
+}
+
+// Process data from the robot to the drives, sent once per cycle.
+message Command {
+  uint64 seq = 1;
+  repeated double joint_velocity = 2;  // rad/s, one per joint (6)
+  bool drives_enabled = 3;             // false: drives off, brakes on
+  ControllerStatus status = 4;         // diagnostics for the logger; the drives ignore it
+}
+
+// What the controller reports about itself each cycle (logged, never acted on by the hardware).
+message ControllerStatus {
+  string state = 1;                    // Approach, Align, Insert, Retract, Done, SafeStop
+  string fault = 2;                    // detected fault, empty when none
+  repeated double tool_target = 3;     // commanded tool pose: x, y, z (m), qw, qx, qy, qz
+}
+
+// Process data from the hardware to the robot, one per cycle.
+message SensorFrame {
+  uint64 seq = 1;                      // equals the Command seq this frame answers
+  uint64 sim_time_ns = 2;              // hardware clock at the end of the period
+  bool frame_lost = 3;                 // the inputs of this frame did not arrive: every field below is absent
+  uint64 applied_command_seq = 4;      // seq of the last command the drives actually applied
+  repeated Encoder encoders = 5;
+  repeated Drive drives = 6;
+  Wrench wrench = 7;
+  TargetPose target = 8;
+}
+
+message Encoder {
+  int64 counts = 1;                    // absolute position in encoder counts
+  bool valid = 2;                      // false when the encoder reports an error
+}
+
+message Drive {
+  bool enabled = 1;
+  bool torque_limited = 2;             // the drive's torque output is saturated this period
+  double torque_nm = 3;                // torque the drive applied
+}
+
+message Wrench {
+  repeated double force = 1;           // N, in the sensor frame
+  repeated double torque = 2;          // N m, in the sensor frame
+  uint64 stamp_ns = 3;                 // hardware time the sample was taken
+}
+
+message TargetPose {
+  repeated double position = 1;        // m, socket pose in the robot base frame
+  repeated double quat_wxyz = 2;
+  uint64 stamp_ns = 3;                 // hardware time the sample was taken
+  bool valid = 4;
+}
+
+// Sim-only: ground truth each cycle, for checks and plots. Never sent to the robot.
+message Truth {
+  uint64 sim_time_ns = 1;
+  repeated double q = 2;               // rad
+  repeated double qd = 3;              // rad/s
+  repeated double tool_pose = 4;       // plug tip: x, y, z, qw, qx, qy, qz in the base frame
+  repeated double socket_pose = 5;     // socket mouth: same layout
+  double insertion_depth_m = 6;        // plug tip past the socket mouth along the socket axis
+  double axial_force_n = 7;            // contact force on the payload along the socket axis (push positive)
+  double lateral_force_n = 8;          // contact force on the payload across the socket axis
+  repeated string active_faults = 9;
+}
+
+// Sim-only: a discrete event (fault injected or cleared, run end).
+message Event {
+  uint64 sim_time_ns = 1;
+  string kind = 2;                     // fault_start, fault_end, run_end
+  string name = 3;
+  string detail = 4;
+}
+
+// Sim-only: written once at t = 0.
+message RunInfo {
+  string scenario = 1;
+  string scenario_sha256 = 2;
+  uint64 seed = 3;
+  double physics_dt_s = 4;
+  double control_period_s = 5;
+  string sim_version = 6;
+  string mujoco_version = 7;
+}
