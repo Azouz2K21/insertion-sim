@@ -21,6 +21,7 @@ LIMITS = {
     "max_misalignment_deg": "misalignment_deg",
     "max_tracking_rms_mm": "tracking_rms_mm",
     "max_tracking_max_mm": "tracking_max_mm",
+    "max_seated_pull_n": "seated_pull_n",
 }
 ABORT_LIMITS = ("max_push_n",)  # the only limits that apply to a safe_abort scenario
 
@@ -71,6 +72,7 @@ def evaluate(records, criteria) -> dict:
     if insert_start is not None:
         seated_at = next((t.sim_time_ns for t in truths if t.sim_time_ns >= insert_start and seated(t)), None)
     tracking = [lateral_m(t) * 1000 for t in truths if state(t.sim_time_ns) in ("Align", "Insert")]
+    pulls = [t.axial_force_n for t in truths if seated(t)]  # negative axial force: the plug pulled out of the seat
     last = truths[-1]
     metrics = {
         "peak_push_n": max(t.axial_force_n for t in truths),
@@ -79,6 +81,7 @@ def evaluate(records, criteria) -> dict:
         "misalignment_deg": misalignment_deg(last),
         "tracking_rms_mm": math.sqrt(sum(e * e for e in tracking) / len(tracking)) if tracking else None,
         "tracking_max_mm": max(tracking) if tracking else None,
+        "seated_pull_n": max(0.0, -min(pulls)) if pulls else None,
     }
     final = commands[-1].msg.status
     expected = criteria.get("expected_fault", "")

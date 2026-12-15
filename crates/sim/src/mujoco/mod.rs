@@ -452,8 +452,11 @@ mod tests {
         data.apply_force(&model, [30.0, 0.0, 0.0], [0.0, 0.0, -0.3], b);
         data.forward(&model);
         let felt: Vec<f64> = (0..3).map(|k| data.sensordata()[k] - before[k]).collect();
-        // The sensor reads the force the parent applies to hold the subtree: minus the applied force.
-        assert!((felt[0].abs() - 30.0).abs() < 1e-6 && felt[1].abs() < 1e-6 && felt[2].abs() < 1e-6, "{felt:?}");
+        // The whole 30 N reaches the sensor; only its size is checked, the sign follows MuJoCo's convention.
+        assert!(
+            (felt[0].abs() - 30.0).abs() < 1e-6 && felt[1].abs() < 1e-6 && felt[2].abs() < 1e-6,
+            "{felt:?}"
+        );
     }
 
     #[test]
