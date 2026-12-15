@@ -92,17 +92,12 @@ pub struct FaultConfig {
 
 /// Placeholder tool for tests until the model export writes `[tool]`: a 10 cm plug along the flange z axis.
 pub fn placeholder_tool() -> ToolConfig {
-    ToolConfig {
-        flange_to_tip_m: [0.0, 0.0, 0.1],
-        flange_to_tip_quat_wxyz: [1.0, 0.0, 0.0, 0.0],
-        payload_mass_kg: 1.0,
-    }
+    ToolConfig { flange_to_tip_m: [0.0, 0.0, 0.1], flange_to_tip_quat_wxyz: [1.0, 0.0, 0.0, 0.0], payload_mass_kg: 1.0 }
 }
 
 /// `models/robot.toml` as compiled in, with the placeholder tool if `[tool]` is still missing; for tests.
 pub fn test_config() -> Config {
-    let mut config =
-        Config::from_toml(include_str!("../../../models/robot.toml")).expect("robot.toml parses");
+    let mut config = Config::from_toml(include_str!("../../../models/robot.toml")).expect("robot.toml parses");
     config.tool.get_or_insert_with(placeholder_tool);
     config
 }
