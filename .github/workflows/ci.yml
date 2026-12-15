@@ -38,3 +38,38 @@ jobs:
             out/**/*.png
             out/**/*.json
             out/**/*.log
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: cargo build --release
+      - name: Smoke suite (each scenario twice, hashes compared, criteria checked)
+        run: python tools/run.py scenarios/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always() && hashFiles('out/*/*/summary.json') != ''
+        with:
+          name: windows-summaries
+          path: out/**/summary.json
+
+  cross-platform:
+    needs: [test, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-report
+          path: linux
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-summaries
+          path: windows
+      - name: Linux and Windows runs compared on outcome and metrics within tolerance
+        run: python3 tools/xplat.py linux windows --markdown "$GITHUB_STEP_SUMMARY"
