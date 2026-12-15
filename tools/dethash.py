@@ -7,15 +7,20 @@ import sys
 import runlog
 
 
-def canonical(path) -> list[tuple[str, int, bytes]]:
+def canonical(records) -> list[tuple[str, int, bytes]]:
     """(channel, log_time, deterministic serialization) for every message, in sim-time order."""
-    return [(r.channel, r.log_time, r.msg.SerializeToString(deterministic=True)) for r in runlog.read(path)]
+    return [(r.channel, r.log_time, r.msg.SerializeToString(deterministic=True)) for r in records]
 
 
 def digest(path) -> str:
-    """SHA-256 over channel name, log_time and message bytes of every message."""
+    """Hash of the run file at path."""
+    return digest_records(runlog.read(path))
+
+
+def digest_records(records) -> str:
+    """SHA-256 over channel name, log_time and deterministic message bytes of every message."""
     h = hashlib.sha256()
-    for channel, log_time, data in canonical(path):
+    for channel, log_time, data in canonical(records):
         h.update(channel.encode() + b"\0" + log_time.to_bytes(8, "little") + len(data).to_bytes(8, "little") + data)
     return h.hexdigest()
 
@@ -28,7 +33,7 @@ def describe(record) -> str:
 
 def compare(a, b) -> int:
     """Prints the first differing message of two runs; 0 when they match, 1 otherwise."""
-    ra, rb = canonical(a), canonical(b)
+    ra, rb = canonical(runlog.read(a)), canonical(runlog.read(b))
     for i, (x, y) in enumerate(zip(ra, rb)):
         if x != y:
             print(f"mismatch at message {i}\n  {a}: {describe(x)}\n  {b}: {describe(y)}")
