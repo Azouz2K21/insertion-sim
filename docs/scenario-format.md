@@ -65,6 +65,7 @@ max_final_position_error_mm = 0.5
 max_misalignment_deg = 1.0
 max_tracking_rms_mm = 1.0
 max_tracking_max_mm = 2.0
+max_seated_pull_n = 15.0      # under half the 34 N connector friction that holds the plug, so a pull cannot unseat it
 ```
 
 The precision limits come from the connector: it floats ±3 mm, so the plug must arrive well inside that while the socket moves. They are requirements, not values fitted to results.
