@@ -4,14 +4,23 @@ use controller::{Controller, Inputs};
 use hal::{ControllerStatus, CycleInfo, Hal, HalError};
 
 /// Run until the controller has held Done or SafeStop long enough; returns its last status.
-pub async fn run(hal: &mut impl Hal, controller: &mut Controller) -> Result<ControllerStatus, HalError> {
+pub async fn run(
+    hal: &mut impl Hal,
+    controller: &mut Controller,
+) -> Result<ControllerStatus, HalError> {
     let (command, status) = controller.output();
     hal.command(&command);
     hal.publish_status(&status);
     loop {
         let (cycle, frame_lost) = match hal.cycle().await {
             Ok(cycle) => (cycle, false),
-            Err(HalError::FrameLost { seq }) => (CycleInfo { seq, applied_command_seq: seq }, true),
+            Err(HalError::FrameLost { seq }) => (
+                CycleInfo {
+                    seq,
+                    applied_command_seq: seq,
+                },
+                true,
+            ),
             Err(error) => return Err(error),
         };
         let inputs = Inputs {
@@ -51,7 +60,10 @@ mod tests {
         let mut bus = GrpcBus::connect(addr).await.unwrap();
         let config = test_config();
         let status = run(&mut bus, &mut Controller::new(&config)).await.unwrap();
-        assert_eq!((status.state.as_str(), status.fault.as_str()), ("SafeStop", "encoder_dropout"));
+        assert_eq!(
+            (status.state.as_str(), status.fault.as_str()),
+            ("SafeStop", "encoder_dropout")
+        );
         let received = received.lock().unwrap();
         let held = (config.controller.end_hold_s / 0.002).round() as usize;
         assert_eq!(received.len(), 4 + held);
@@ -64,7 +76,10 @@ mod tests {
     async fn bus_errors_end_the_loop() {
         let (addr, _) = serve(|command| match command.seq {
             0 => frame(0),
-            _ => SensorFrame { seq: 99, ..frame(0) },
+            _ => SensorFrame {
+                seq: 99,
+                ..frame(0)
+            },
         })
         .await;
         let mut bus = GrpcBus::connect(addr).await.unwrap();

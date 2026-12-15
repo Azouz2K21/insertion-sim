@@ -18,7 +18,10 @@ struct Fake {
 impl HardwareBus for Fake {
     type CycleStream = ReceiverStream<Result<SensorFrame, Status>>;
 
-    async fn cycle(&self, request: Request<Streaming<Command>>) -> Result<Response<Self::CycleStream>, Status> {
+    async fn cycle(
+        &self,
+        request: Request<Streaming<Command>>,
+    ) -> Result<Response<Self::CycleStream>, Status> {
         let mut commands = request.into_inner();
         let (frames, stream) = mpsc::channel(1);
         let (answer, received) = (self.answer.clone(), self.received.clone());
@@ -36,12 +39,18 @@ impl HardwareBus for Fake {
 }
 
 /// Serve on the first free port in 8360..8400; returns the address and the commands received.
-pub async fn serve(answer: impl Fn(&Command) -> SensorFrame + Send + Sync + 'static) -> (String, Received) {
+pub async fn serve(
+    answer: impl Fn(&Command) -> SensorFrame + Send + Sync + 'static,
+) -> (String, Received) {
     let received = Received::default();
     for port in 8360..8400 {
         if let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
-            let fake = Fake { answer: Arc::new(answer), received: received.clone() };
-            let server = tonic::transport::Server::builder().add_service(HardwareBusServer::new(fake));
+            let fake = Fake {
+                answer: Arc::new(answer),
+                received: received.clone(),
+            };
+            let server =
+                tonic::transport::Server::builder().add_service(HardwareBusServer::new(fake));
             tokio::spawn(server.serve_with_incoming(TcpListenerStream::new(listener)));
             return (format!("http://127.0.0.1:{port}"), received);
         }
@@ -57,9 +66,25 @@ pub fn frame(seq: u64) -> SensorFrame {
         sim_time_ns: now_ns,
         frame_lost: false,
         applied_command_seq: seq,
-        encoders: (0..6).map(|i| Encoder { counts: 10 * seq as i64 + i, valid: true }).collect(),
-        drives: vec![Drive { enabled: true, torque_limited: false, torque_nm: 0.0 }; 6],
-        wrench: Some(Wrench { force: vec![1.0, 2.0, 3.0], torque: vec![0.0; 3], stamp_ns: now_ns }),
+        encoders: (0..6)
+            .map(|i| Encoder {
+                counts: 10 * seq as i64 + i,
+                valid: true,
+            })
+            .collect(),
+        drives: vec![
+            Drive {
+                enabled: true,
+                torque_limited: false,
+                torque_nm: 0.0
+            };
+            6
+        ],
+        wrench: Some(Wrench {
+            force: vec![1.0, 2.0, 3.0],
+            torque: vec![0.0; 3],
+            stamp_ns: now_ns,
+        }),
         target: Some(TargetPose {
             position: vec![0.8, 0.0, 0.4],
             quat_wxyz: vec![1.0, 0.0, 0.0, 0.0],

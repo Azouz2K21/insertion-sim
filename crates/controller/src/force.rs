@@ -19,7 +19,13 @@ pub struct ContactForce {
 impl ContactForce {
     /// Payload of `mass_kg`; samples before `tare_until` set the bias.
     pub fn new(mass_kg: f64, tare_until: Duration) -> Self {
-        ContactForce { mass_kg, tare_until, sum: Vector3::zeros(), samples: 0, tare: None }
+        ContactForce {
+            mass_kg,
+            tare_until,
+            sum: Vector3::zeros(),
+            samples: 0,
+            tare: None,
+        }
     }
 
     /// Force the arm applies to hold the payload up, in the sensor frame of a flange at `rotation`.
@@ -54,7 +60,10 @@ mod tests {
     use super::*;
 
     fn reading(force: Vector3<f64>) -> WrenchReading {
-        WrenchReading { force: force.into(), ..Default::default() }
+        WrenchReading {
+            force: force.into(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -63,11 +72,23 @@ mod tests {
         let level = UnitQuaternion::identity();
         let bias = Vector3::new(1.0, -2.0, 3.0);
         let held = force.weight(&level) + bias;
-        assert!(force.update(Duration::from_millis(2), &reading(held), &level).is_none());
-        assert!(force.update(Duration::from_millis(10), &reading(held), &level).unwrap().norm() < 1e-12);
+        assert!(force
+            .update(Duration::from_millis(2), &reading(held), &level)
+            .is_none());
+        assert!(
+            force
+                .update(Duration::from_millis(10), &reading(held), &level)
+                .unwrap()
+                .norm()
+                < 1e-12
+        );
         let tilted = UnitQuaternion::from_euler_angles(0.5, -1.0, 0.3);
         let push = Vector3::new(0.0, 0.0, 40.0);
-        let contact = force.update(Duration::from_millis(12), &reading(force.weight(&tilted) + bias + push), &tilted);
+        let contact = force.update(
+            Duration::from_millis(12),
+            &reading(force.weight(&tilted) + bias + push),
+            &tilted,
+        );
         assert!((contact.unwrap() - push).norm() < 1e-9);
     }
 }

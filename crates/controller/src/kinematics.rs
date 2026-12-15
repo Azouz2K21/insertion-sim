@@ -75,12 +75,19 @@ impl Arm {
     }
 
     /// Joint velocities for a tip twist (linear, angular) by damped least squares, scaled into the joint speed limits.
-    pub fn joint_velocities(&self, q: &[f64; JOINTS], twist: &Vector6<f64>, damping: f64) -> [f64; JOINTS] {
+    pub fn joint_velocities(
+        &self,
+        q: &[f64; JOINTS],
+        twist: &Vector6<f64>,
+        damping: f64,
+    ) -> [f64; JOINTS] {
         let j = self.jacobian(q);
         let jjt = j * j.transpose() + Matrix6::identity() * damping * damping;
         let y = jjt.lu().solve(twist).unwrap_or_else(Vector6::zeros);
         let qd = j.transpose() * y;
-        let worst = (0..JOINTS).map(|i| qd[i].abs() / self.max_speed[i]).fold(1.0, f64::max);
+        let worst = (0..JOINTS)
+            .map(|i| qd[i].abs() / self.max_speed[i])
+            .fold(1.0, f64::max);
         std::array::from_fn(|i| qd[i] / worst)
     }
 }
@@ -100,32 +107,51 @@ mod tests {
         assert!((a - b).norm() < tol, "{a:?} != {b:?}");
     }
 
-    const POSES: [[f64; JOINTS]; 3] =
-        [[0.3, -1.2, 1.4, -1.9, -1.5, 0.2], [-0.7, -2.0, 0.9, -0.5, 1.1, -2.3], [1.9, -0.6, 2.2, 0.4, -0.8, 1.0]];
+    const POSES: [[f64; JOINTS]; 3] = [
+        [0.3, -1.2, 1.4, -1.9, -1.5, 0.2],
+        [-0.7, -2.0, 0.9, -0.5, 1.1, -2.3],
+        [1.9, -0.6, 2.2, 0.4, -0.8, 1.0],
+    ];
 
     #[test]
     fn zero_pose_is_the_stretched_arm() {
         let flange = arm().flange(&[0.0; JOINTS]);
-        assert_near(flange.translation.vector, Vector3::new(-1.18425, -0.2907, 0.06085), 1e-9);
+        assert_near(
+            flange.translation.vector,
+            Vector3::new(-1.18425, -0.2907, 0.06085),
+            1e-9,
+        );
         assert_near(flange.rotation * Vector3::z(), -Vector3::y(), 1e-9);
     }
 
     #[test]
     fn shoulder_up_pose() {
         let flange = arm().flange(&[0.0, -FRAC_PI_2, 0.0, 0.0, 0.0, 0.0]);
-        assert_near(flange.translation.vector, Vector3::new(-0.11985, -0.2907, 1.36495), 1e-9);
+        assert_near(
+            flange.translation.vector,
+            Vector3::new(-0.11985, -0.2907, 1.36495),
+            1e-9,
+        );
     }
 
     #[test]
     fn base_joint_turns_the_arm_about_z() {
         let flange = arm().flange(&[FRAC_PI_2, 0.0, 0.0, 0.0, 0.0, 0.0]);
-        assert_near(flange.translation.vector, Vector3::new(0.2907, -1.18425, 0.06085), 1e-9);
+        assert_near(
+            flange.translation.vector,
+            Vector3::new(0.2907, -1.18425, 0.06085),
+            1e-9,
+        );
     }
 
     #[test]
     fn tip_is_the_tool_offset_along_the_flange_z_axis() {
         let tip = arm().tip(&[0.0; JOINTS]);
-        assert_near(tip.translation.vector, Vector3::new(-1.18425, -0.3907, 0.06085), 1e-9);
+        assert_near(
+            tip.translation.vector,
+            Vector3::new(-1.18425, -0.3907, 0.06085),
+            1e-9,
+        );
     }
 
     #[test]
@@ -164,7 +190,9 @@ mod tests {
         let slow = arm.joint_velocities(&q, &Vector6::new(0.01, 0.0, 0.0, 0.0, 0.0, 0.0), 1e-4);
         let fast = arm.joint_velocities(&q, &Vector6::new(100.0, 0.0, 0.0, 0.0, 0.0, 0.0), 1e-4);
         let limits = test_config().arm.max_joint_speed_rad_s;
-        let worst = (0..JOINTS).map(|i| fast[i].abs() / limits[i]).fold(0.0, f64::max);
+        let worst = (0..JOINTS)
+            .map(|i| fast[i].abs() / limits[i])
+            .fold(0.0, f64::max);
         assert!((worst - 1.0).abs() < 1e-9);
         let ratio = fast[0] / slow[0];
         assert!((0..JOINTS).all(|i| (fast[i] - ratio * slow[i]).abs() < 1e-9));

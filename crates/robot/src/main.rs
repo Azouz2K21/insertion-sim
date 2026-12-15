@@ -27,13 +27,20 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
         };
         *slot = Some(args.next().ok_or(USAGE)?);
     }
-    Ok(Args { addr: addr.ok_or(USAGE)?, config: config.ok_or(USAGE)? })
+    Ok(Args {
+        addr: addr.ok_or(USAGE)?,
+        config: config.ok_or(USAGE)?,
+    })
 }
 
 async fn run(args: Args) -> Result<String, Box<dyn std::error::Error>> {
     let config = Config::from_toml(&std::fs::read_to_string(&args.config)?)?;
     if config.tool.is_none() {
-        return Err(format!("{}: [tool] is missing; the model export writes it", args.config).into());
+        return Err(format!(
+            "{}: [tool] is missing; the model export writes it",
+            args.config
+        )
+        .into());
     }
     let mut bus = bus::GrpcBus::connect(args.addr).await?;
     let status = control_loop::run(&mut bus, &mut Controller::new(&config)).await?;
@@ -68,8 +75,14 @@ mod tests {
 
     #[test]
     fn parses_both_flags_in_any_order() {
-        let expected = Args { addr: "http://127.0.0.1:8300".into(), config: "models/robot.toml".into() };
-        assert_eq!(args("--addr http://127.0.0.1:8300 --config models/robot.toml"), Ok(expected));
+        let expected = Args {
+            addr: "http://127.0.0.1:8300".into(),
+            config: "models/robot.toml".into(),
+        };
+        assert_eq!(
+            args("--addr http://127.0.0.1:8300 --config models/robot.toml"),
+            Ok(expected)
+        );
         assert!(args("--config models/robot.toml --addr").is_err());
         assert!(args("--addr x --config y --verbose").is_err());
     }

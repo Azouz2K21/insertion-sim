@@ -105,12 +105,17 @@ impl FaultDetector {
             self.latency_spike(e),
             self.torque_limit(e),
         ];
-        self.previous = Some(Previous { now: e.now, counts: e.inputs.encoders.map(|r| r.counts), q: *e.q });
+        self.previous = Some(Previous {
+            now: e.now,
+            counts: e.inputs.encoders.map(|r| r.counts),
+            q: *e.q,
+        });
         found.into_iter().flatten().next()
     }
 
     fn unchanged(&self, e: &Evidence, joint: usize) -> bool {
-        self.previous.is_some_and(|p| p.counts[joint] == e.inputs.encoders[joint].counts)
+        self.previous
+            .is_some_and(|p| p.counts[joint] == e.inputs.encoders[joint].counts)
     }
 
     fn encoder_dropout(&mut self, e: &Evidence) -> Option<Fault> {
@@ -137,7 +142,9 @@ impl FaultDetector {
                 continue;
             }
             // Leaky following error: commanded minus measured motion; the leak forgets slow load offsets.
-            self.lag[i] += e.commanded[i] * dt - (e.q[i] - p.q[i]) - self.lag[i] * dt / self.config.stuck_leak_s;
+            self.lag[i] += e.commanded[i] * dt
+                - (e.q[i] - p.q[i])
+                - self.lag[i] * dt / self.config.stuck_leak_s;
             found |= self.lag[i] * e.commanded[i].signum() > self.config.stuck_lag_rad;
         }
         found.then_some(Fault::StuckJoint)
@@ -145,7 +152,9 @@ impl FaultDetector {
 
     fn ft_bias(&mut self, e: &Evidence) -> Option<Fault> {
         let force = e.contact?.norm();
-        let far = e.tip_to_socket_m.is_none_or(|d| d > self.config.contact_clearance_m);
+        let far = e
+            .tip_to_socket_m
+            .is_none_or(|d| d > self.config.contact_clearance_m);
         let unexpected = far && force > self.config.ft_free_limit_n;
         let held = self.free_force.update(unexpected, e.now) >= self.config.ft_hold_s;
         (force > self.config.ft_plausible_n || (unexpected && held)).then_some(Fault::FtBias)

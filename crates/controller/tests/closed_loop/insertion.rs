@@ -29,7 +29,10 @@ fn jammed_plug_aborts_on_force_and_backs_out() {
     plant.friction_n = 150.0;
     plant.lead_in_m = 0.0002;
     let out = run(&mut plant, 20.0, |_, _| {});
-    assert_eq!((out.status.state.as_str(), out.status.fault.as_str()), ("SafeStop", "force_limit"));
+    assert_eq!(
+        (out.status.state.as_str(), out.status.fault.as_str()),
+        ("SafeStop", "force_limit")
+    );
     println!("jam peak={:.1}N", plant.peak_force_n);
     assert!(plant.peak_force_n < 136.0);
     assert!(plant.axial_force() < plant.config.controller.release_force_n);

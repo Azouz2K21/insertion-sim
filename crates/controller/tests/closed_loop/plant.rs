@@ -3,7 +3,8 @@
 use controller::kinematics::Arm;
 use controller::{Config, Controller, Inputs, State};
 use hal::{
-    ControllerStatus, CycleInfo, DriveStatus, EncoderReading, MotorCommand, TargetReading, WrenchReading, JOINTS,
+    ControllerStatus, CycleInfo, DriveStatus, EncoderReading, MotorCommand, TargetReading,
+    WrenchReading, JOINTS,
 };
 use nalgebra::{UnitQuaternion, Vector3};
 use std::collections::VecDeque;
@@ -42,7 +43,8 @@ impl Plant {
     pub fn new(config: &Config) -> Self {
         let arm = Arm::new(&config.arm, config.tool.as_ref().unwrap());
         let tip = arm.tip(&START);
-        let axis = UnitQuaternion::from_euler_angles(0.0, 10f64.to_radians(), 0.0) * (tip.rotation * Vector3::z());
+        let axis = UnitQuaternion::from_euler_angles(0.0, 10f64.to_radians(), 0.0)
+            * (tip.rotation * Vector3::z());
         let mut plant = Plant {
             config: config.clone(),
             q: START,
@@ -52,7 +54,7 @@ impl Plant {
             friction_n: 30.0,
             lead_in_m: 0.003,
             socket_home: tip.translation.vector + Vector3::new(-0.15, 0.05, -0.12),
-            socket_rotation: UnitQuaternion::rotation_between(&Vector3::x(), &axis).unwrap(),
+            socket_rotation: UnitQuaternion::rotation_between(&Vector3::z(), &axis).unwrap(),
             tracker: VecDeque::new(),
             target: TargetReading::default(),
             wrench: WrenchReading::default(),
@@ -81,7 +83,7 @@ impl Plant {
     }
 
     pub fn axis(&self) -> Vector3<f64> {
-        self.socket_rotation * Vector3::x()
+        self.socket_rotation * Vector3::z()
     }
 
     /// Plug tip past the socket mouth along the axis, m.
@@ -121,13 +123,19 @@ impl Plant {
             + plug_axis * self.axial_force()
             + Vector3::new(0.3, -0.2, 1.0)
             + noise;
-        WrenchReading { force: force.into(), torque: [0.0; 3], stamp: self.now }
+        WrenchReading {
+            force: force.into(),
+            torque: [0.0; 3],
+            stamp: self.now,
+        }
     }
 
     /// Run one control period under `command` and return the frame the controller reads.
     pub fn cycle(&mut self, command: &MotorCommand, state: State) -> Inputs {
         for i in 0..JOINTS {
-            let locked = self.stuck.is_some_and(|(joint, from)| joint == i && self.now >= from);
+            let locked = self
+                .stuck
+                .is_some_and(|(joint, from)| joint == i && self.now >= from);
             if command.enabled && !locked {
                 self.q[i] += command.joint_velocity[i] * DT.as_secs_f64();
             }
@@ -137,7 +145,11 @@ impl Plant {
         if matches!(state, State::Align | State::Insert) {
             self.max_lateral_m = self.max_lateral_m.max(self.lateral());
         }
-        if self.now.as_nanos().is_multiple_of(TRACKER_PERIOD.as_nanos()) {
+        if self
+            .now
+            .as_nanos()
+            .is_multiple_of(TRACKER_PERIOD.as_nanos())
+        {
             let noise = Vector3::new(self.noise(), self.noise(), self.noise()) * 0.0002;
             let q = self.socket_rotation.into_inner();
             self.tracker.push_back(TargetReading {
@@ -147,7 +159,11 @@ impl Plant {
                 valid: true,
             });
         }
-        while self.tracker.front().is_some_and(|r| r.stamp + TRACKER_LATENCY <= self.now) {
+        while self
+            .tracker
+            .front()
+            .is_some_and(|r| r.stamp + TRACKER_LATENCY <= self.now)
+        {
             self.target = self.tracker.pop_front().unwrap();
         }
         // The force sample of the previous period arrives now: one period of latency.
@@ -157,15 +173,25 @@ impl Plant {
         let mut encoders = [EncoderReading::default(); JOINTS];
         for (reading, q) in encoders.iter_mut().zip(self.q) {
             let noise = self.noise().round() as i64;
-            *reading = EncoderReading { counts: (q * per_rad).round() as i64 + noise, valid: true };
+            *reading = EncoderReading {
+                counts: (q * per_rad).round() as i64 + noise,
+                valid: true,
+            };
         }
         let seq = self.seq;
         self.seq += 1;
         Inputs {
-            cycle: CycleInfo { seq, applied_command_seq: seq },
+            cycle: CycleInfo {
+                seq,
+                applied_command_seq: seq,
+            },
             frame_lost: false,
             encoders,
-            drives: [DriveStatus { enabled: command.enabled, torque_limited: false, torque_nm: 0.0 }; JOINTS],
+            drives: [DriveStatus {
+                enabled: command.enabled,
+                torque_limited: false,
+                torque_nm: 0.0,
+            }; JOINTS],
             wrench,
             target: self.target,
         }
@@ -180,7 +206,11 @@ pub struct Outcome {
 }
 
 /// Run the controller against the plant until it finishes or `seconds` pass; `inject` may alter each frame.
-pub fn run(plant: &mut Plant, seconds: f64, mut inject: impl FnMut(&mut Inputs, Duration)) -> Outcome {
+pub fn run(
+    plant: &mut Plant,
+    seconds: f64,
+    mut inject: impl FnMut(&mut Inputs, Duration),
+) -> Outcome {
     let mut controller = Controller::new(&plant.config);
     let (mut command, mut status) = controller.output();
     let mut insert_s = 0.0;
@@ -192,5 +222,9 @@ pub fn run(plant: &mut Plant, seconds: f64, mut inject: impl FnMut(&mut Inputs, 
             insert_s += DT.as_secs_f64();
         }
     }
-    Outcome { command, status, insert_s }
+    Outcome {
+        command,
+        status,
+        insert_s,
+    }
 }

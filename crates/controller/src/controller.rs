@@ -25,7 +25,11 @@ pub enum State {
     /// Seated: keep the plug at `depth` in the moving socket.
     Done { depth: f64 },
     /// Stopped for `fault`; if it stopped in contact, backs out from `from` while the plug is pressed.
-    SafeStop { fault: Fault, from: Vector3<f64>, in_contact: bool },
+    SafeStop {
+        fault: Fault,
+        from: Vector3<f64>,
+        in_contact: bool,
+    },
 }
 
 impl State {
@@ -84,8 +88,14 @@ impl Controller {
             since: Duration::ZERO,
             settled: Hold::default(),
             last_now: Duration::ZERO,
-            command: MotorCommand { joint_velocity: [0.0; JOINTS], enabled: true },
-            status: ControllerStatus { state: State::Approach.name().into(), ..Default::default() },
+            command: MotorCommand {
+                joint_velocity: [0.0; JOINTS],
+                enabled: true,
+            },
+            status: ControllerStatus {
+                state: State::Approach.name().into(),
+                ..Default::default()
+            },
             config: c,
         }
     }
@@ -116,11 +126,25 @@ impl Controller {
         }
         let m = self.measure(now, inputs);
         if !matches!(self.state, State::SafeStop { .. }) {
-            let device_fault = if inputs.frame_lost { None } else { self.device_fault(now, inputs, &m) };
+            let device_fault = if inputs.frame_lost {
+                None
+            } else {
+                self.device_fault(now, inputs, &m)
+            };
             let in_contact = matches!(self.state, State::Insert | State::Done { .. });
             let over_force = in_contact && m.axial.unwrap_or(0.0) > self.config.abort_force_n;
-            if let Some(fault) = bus_fault.or(device_fault).or(over_force.then_some(Fault::ForceLimit)) {
-                self.enter(State::SafeStop { fault, from: m.tip.translation.vector, in_contact }, now);
+            if let Some(fault) = bus_fault
+                .or(device_fault)
+                .or(over_force.then_some(Fault::ForceLimit))
+            {
+                self.enter(
+                    State::SafeStop {
+                        fault,
+                        from: m.tip.translation.vector,
+                        in_contact,
+                    },
+                    now,
+                );
             }
         }
         let aim = self.aim(now, &m);
@@ -137,7 +161,9 @@ impl Controller {
     }
 
     fn measure(&mut self, now: Duration, inputs: &Inputs) -> Measured {
-        let q = inputs.encoders.map(|r| r.counts as f64 * TAU / self.counts_per_rev);
+        let q = inputs
+            .encoders
+            .map(|r| r.counts as f64 * TAU / self.counts_per_rev);
         let flange = self.arm.flange(&q);
         self.socket.update(&inputs.target);
         let contact = self.force.update(now, &inputs.wrench, &flange.rotation);
@@ -174,7 +200,15 @@ impl Controller {
     /// The phase's aim for this cycle (and its transitions); `None` means stand still.
     fn aim(&mut self, now: Duration, m: &Measured) -> Option<Aim> {
         match (self.state, m.socket, m.axial) {
-            (State::SafeStop { from, in_contact: true, .. }, _, _) => self.back_out(&m.tip, from, m.axial),
+            (
+                State::SafeStop {
+                    from,
+                    in_contact: true,
+                    ..
+                },
+                _,
+                _,
+            ) => self.back_out(&m.tip, from, m.axial),
             (State::SafeStop { .. }, _, _) => None,
             // Wait for the first tracker sample and the force tare.
             (_, None, _) | (_, _, None) => None,
@@ -195,9 +229,15 @@ impl Controller {
         self.last_now = now;
         match self.state {
             // Drives off and brakes on only when a joint cannot be measured.
-            State::SafeStop { fault: Fault::EncoderDropout, .. } => MotorCommand::default(),
+            State::SafeStop {
+                fault: Fault::EncoderDropout,
+                ..
+            } => MotorCommand::default(),
             // Safe stop takes its velocities at once; elsewhere joint accelerations are limited.
-            State::SafeStop { .. } => MotorCommand { joint_velocity: wanted, enabled: true },
+            State::SafeStop { .. } => MotorCommand {
+                joint_velocity: wanted,
+                enabled: true,
+            },
             _ => {
                 let max_step = c.joint_accel_rad_s2 * dt;
                 MotorCommand {
@@ -217,7 +257,12 @@ impl Controller {
     fn approach(&mut self, now: Duration, tip: &Isometry3<f64>, socket: &Socket) -> Aim {
         let c = &self.config;
         let point = socket.mouth - socket.axis * c.standoff_m;
-        let aim = Aim { point, axis: socket.axis, velocity: socket.velocity, max_speed: c.approach_speed_m_s };
+        let aim = Aim {
+            point,
+            axis: socket.axis,
+            velocity: socket.velocity,
+            max_speed: c.approach_speed_m_s,
+        };
         if (point - tip.translation.vector).norm() < c.capture_m {
             self.enter(State::Align, now);
         }
@@ -228,9 +273,15 @@ impl Controller {
         let c = &self.config;
         let point = socket.mouth - socket.axis * c.standoff_m;
         let angle = (tip.rotation * PLUG_AXIS).angle(&socket.axis).to_degrees();
-        let on_axis = (point - tip.translation.vector).norm() < c.align_tolerance_m && angle < c.align_tolerance_deg;
+        let on_axis = (point - tip.translation.vector).norm() < c.align_tolerance_m
+            && angle < c.align_tolerance_deg;
         let settled = self.settled.update(on_axis, now) >= c.align_settle_s;
-        let aim = Aim { point, axis: socket.axis, velocity: socket.velocity, max_speed: c.track_speed_m_s };
+        let aim = Aim {
+            point,
+            axis: socket.axis,
+            velocity: socket.velocity,
+            max_speed: c.track_speed_m_s,
+        };
         if settled {
             self.enter(State::Insert, now);
         }
@@ -240,7 +291,12 @@ impl Controller {
     fn insert(&mut self, now: Duration, tip: &Isometry3<f64>, socket: &Socket, axial: f64) -> Aim {
         let c = &self.config;
         let depth = (tip.translation.vector - socket.mouth).dot(&socket.axis);
-        let speed = insert_speed(axial, c.insert_speed_m_s, c.slowdown_from_n, c.push_setpoint_n);
+        let speed = insert_speed(
+            axial,
+            c.insert_speed_m_s,
+            c.slowdown_from_n,
+            c.push_setpoint_n,
+        );
         let aim = Aim {
             point: socket.mouth + socket.axis * depth,
             axis: socket.axis,
@@ -263,12 +319,22 @@ impl Controller {
     }
 
     /// Safe stop in contact: back out along the plug axis while the axial force is above the release bound.
-    fn back_out(&self, tip: &Isometry3<f64>, from: Vector3<f64>, axial: Option<f64>) -> Option<Aim> {
+    fn back_out(
+        &self,
+        tip: &Isometry3<f64>,
+        from: Vector3<f64>,
+        axial: Option<f64>,
+    ) -> Option<Aim> {
         let c = &self.config;
         let pressed = axial.unwrap_or(0.0) > c.release_force_n;
         let room = (tip.translation.vector - from).norm() < c.backout_max_m;
         let axis = tip.rotation * PLUG_AXIS;
-        let aim = Aim { point: tip.translation.vector, axis, velocity: -axis * c.backout_speed_m_s, max_speed: 0.0 };
+        let aim = Aim {
+            point: tip.translation.vector,
+            axis,
+            velocity: -axis * c.backout_speed_m_s,
+            max_speed: 0.0,
+        };
         (pressed && room).then_some(aim)
     }
 }

@@ -23,20 +23,28 @@ fn inject(fault: impl FnMut(&mut Inputs, Duration)) -> Outcome {
 
 /// Stopped with the fault named, at rest; drives off only when a joint cannot be measured.
 fn assert_safe_stop(out: &Outcome, fault: &str) {
-    assert_eq!((out.status.state.as_str(), out.status.fault.as_str()), ("SafeStop", fault));
+    assert_eq!(
+        (out.status.state.as_str(), out.status.fault.as_str()),
+        ("SafeStop", fault)
+    );
     assert_eq!(out.command.joint_velocity, [0.0; JOINTS]);
     assert_eq!(out.command.enabled, fault != "encoder_dropout");
 }
 
 #[test]
 fn encoder_invalid() {
-    assert_safe_stop(&inject(|inputs, _| inputs.encoders[2].valid = false), "encoder_dropout");
+    assert_safe_stop(
+        &inject(|inputs, _| inputs.encoders[2].valid = false),
+        "encoder_dropout",
+    );
 }
 
 #[test]
 fn encoder_frozen() {
     let mut frozen = None;
-    let out = inject(|inputs, _| inputs.encoders[1].counts = *frozen.get_or_insert(inputs.encoders[1].counts));
+    let out = inject(|inputs, _| {
+        inputs.encoders[1].counts = *frozen.get_or_insert(inputs.encoders[1].counts)
+    });
     assert_safe_stop(&out, "encoder_dropout");
 }
 
@@ -49,7 +57,10 @@ fn stuck_joint() {
 
 #[test]
 fn ft_bias() {
-    assert_safe_stop(&inject(|inputs, _| inputs.wrench.force[2] += 25.0), "ft_bias");
+    assert_safe_stop(
+        &inject(|inputs, _| inputs.wrench.force[2] += 25.0),
+        "ft_bias",
+    );
 }
 
 #[test]
@@ -63,17 +74,26 @@ fn latency_spike_on_the_force_sensor() {
 #[test]
 fn latency_spike_on_the_tracker() {
     let mut held = None;
-    assert_safe_stop(&inject(|inputs, _| inputs.target = *held.get_or_insert(inputs.target)), "latency_spike");
+    assert_safe_stop(
+        &inject(|inputs, _| inputs.target = *held.get_or_insert(inputs.target)),
+        "latency_spike",
+    );
 }
 
 #[test]
 fn torque_limit() {
-    assert_safe_stop(&inject(|inputs, _| inputs.drives[1].torque_limited = true), "torque_limit");
+    assert_safe_stop(
+        &inject(|inputs, _| inputs.drives[1].torque_limited = true),
+        "torque_limit",
+    );
 }
 
 #[test]
 fn lost_frames() {
-    assert_safe_stop(&inject(|inputs, t| inputs.frame_lost = t < 6 * MS), "message_loss");
+    assert_safe_stop(
+        &inject(|inputs, t| inputs.frame_lost = t < 6 * MS),
+        "message_loss",
+    );
 }
 
 #[test]
@@ -89,5 +109,8 @@ fn dropped_commands() {
 #[test]
 fn two_lost_frames_are_tolerated() {
     let out = inject(|inputs, t| inputs.frame_lost = t < 4 * MS);
-    assert_eq!((out.status.state.as_str(), out.status.fault.as_str()), ("Done", ""));
+    assert_eq!(
+        (out.status.state.as_str(), out.status.fault.as_str()),
+        ("Done", "")
+    );
 }

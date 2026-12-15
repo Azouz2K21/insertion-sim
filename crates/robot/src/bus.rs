@@ -1,8 +1,9 @@
 //! gRPC bus client: implements every `hal` trait over the `HardwareBus.Cycle` stream.
 
 use hal::{
-    Bus, Clock, ControllerStatus, CycleInfo, Diagnostics, DriveStatus, EncoderReading, Encoders, ForceTorqueSensor,
-    HalError, MotorCommand, MotorDrivers, TargetReading, TargetTracker, WrenchReading, JOINTS,
+    Bus, Clock, ControllerStatus, CycleInfo, Diagnostics, DriveStatus, EncoderReading, Encoders,
+    ForceTorqueSensor, HalError, MotorCommand, MotorDrivers, TargetReading, TargetTracker,
+    WrenchReading, JOINTS,
 };
 use proto::v1::hardware_bus_client::HardwareBusClient;
 use proto::v1::{Command, SensorFrame};
@@ -34,7 +35,9 @@ impl GrpcBus {
     /// Connect to the hardware at `addr`, e.g. `http://127.0.0.1:8300`.
     pub async fn connect(addr: String) -> Result<Self, HalError> {
         Ok(GrpcBus {
-            client: HardwareBusClient::connect(addr).await.map_err(disconnected)?,
+            client: HardwareBusClient::connect(addr)
+                .await
+                .map_err(disconnected)?,
             stream: None,
             seq: 0,
             command: MotorCommand::default(),
@@ -57,11 +60,20 @@ impl GrpcBus {
             None => {
                 let (outgoing, queue) = mpsc::channel(1);
                 outgoing.send(command).await.map_err(disconnected)?;
-                let incoming = self.client.cycle(ReceiverStream::new(queue)).await.map_err(disconnected)?.into_inner();
+                let incoming = self
+                    .client
+                    .cycle(ReceiverStream::new(queue))
+                    .await
+                    .map_err(disconnected)?
+                    .into_inner();
                 &mut self.stream.insert((outgoing, incoming)).1
             }
         };
-        incoming.message().await.map_err(disconnected)?.ok_or_else(|| disconnected("the hardware closed the bus"))
+        incoming
+            .message()
+            .await
+            .map_err(disconnected)?
+            .ok_or_else(|| disconnected("the hardware closed the bus"))
     }
 
     /// Take the readings of a frame that arrived.
@@ -96,14 +108,22 @@ impl GrpcBus {
                 stamp: Duration::from_nanos(target.stamp_ns),
                 valid: true,
             },
-            false => TargetReading { valid: false, ..self.target },
+            false => TargetReading {
+                valid: false,
+                ..self.target
+            },
         };
         Ok(())
     }
 }
 
 fn array<const N: usize>(values: &[f64]) -> Result<[f64; N], HalError> {
-    values.try_into().map_err(|_| disconnected(format!("{} values in a frame field, expected {N}", values.len())))
+    values.try_into().map_err(|_| {
+        disconnected(format!(
+            "{} values in a frame field, expected {N}",
+            values.len()
+        ))
+    })
 }
 
 impl Bus for GrpcBus {
@@ -121,7 +141,10 @@ impl Bus for GrpcBus {
         };
         let frame = self.exchange(command).await?;
         if frame.seq != seq {
-            return Err(disconnected(format!("frame {} answers command {seq}", frame.seq)));
+            return Err(disconnected(format!(
+                "frame {} answers command {seq}",
+                frame.seq
+            )));
         }
         self.seq += 1;
         self.now = Duration::from_nanos(frame.sim_time_ns);
@@ -130,7 +153,10 @@ impl Bus for GrpcBus {
         }
         let applied_command_seq = frame.applied_command_seq;
         self.read(frame)?;
-        Ok(CycleInfo { seq, applied_command_seq })
+        Ok(CycleInfo {
+            seq,
+            applied_command_seq,
+        })
     }
 }
 
@@ -183,23 +209,54 @@ mod tests {
     async fn frames_become_readings_and_commands_reach_the_bus() {
         let (addr, received) = serve(|command| frame(command.seq)).await;
         let mut bus = GrpcBus::connect(addr).await.unwrap();
-        bus.command(&MotorCommand { joint_velocity: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6], enabled: true });
-        bus.publish_status(&ControllerStatus { state: "Approach".into(), ..Default::default() });
-        assert_eq!(bus.cycle().await, Ok(CycleInfo { seq: 0, applied_command_seq: 0 }));
-        assert_eq!(bus.cycle().await, Ok(CycleInfo { seq: 1, applied_command_seq: 1 }));
+        bus.command(&MotorCommand {
+            joint_velocity: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+            enabled: true,
+        });
+        bus.publish_status(&ControllerStatus {
+            state: "Approach".into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            bus.cycle().await,
+            Ok(CycleInfo {
+                seq: 0,
+                applied_command_seq: 0
+            })
+        );
+        assert_eq!(
+            bus.cycle().await,
+            Ok(CycleInfo {
+                seq: 1,
+                applied_command_seq: 1
+            })
+        );
         assert_eq!(bus.now(), Duration::from_millis(4));
-        assert_eq!(bus.encoders()[5], EncoderReading { counts: 15, valid: true });
+        assert_eq!(
+            bus.encoders()[5],
+            EncoderReading {
+                counts: 15,
+                valid: true
+            }
+        );
         assert_eq!(bus.wrench().force, [1.0, 2.0, 3.0]);
         assert_eq!(bus.target().stamp, Duration::from_millis(4));
         let received = received.lock().unwrap();
         assert_eq!(received.len(), 2);
-        assert_eq!(received[1].joint_velocity, vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6]);
+        assert_eq!(
+            received[1].joint_velocity,
+            vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+        );
         assert_eq!(received[1].status.as_ref().unwrap().state, "Approach");
     }
 
     #[tokio::test]
     async fn a_lost_frame_keeps_the_previous_readings() {
-        let (addr, _) = serve(|command| SensorFrame { frame_lost: command.seq == 1, ..frame(command.seq) }).await;
+        let (addr, _) = serve(|command| SensorFrame {
+            frame_lost: command.seq == 1,
+            ..frame(command.seq)
+        })
+        .await;
         let mut bus = GrpcBus::connect(addr).await.unwrap();
         bus.cycle().await.unwrap();
         let before = bus.encoders();
