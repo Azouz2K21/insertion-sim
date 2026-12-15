@@ -2,29 +2,29 @@
   {
     "scenario": "fault_stuck_joint",
     "seed": 1,
-    "outcome": "failure",
-    "peak_push_n": 31.067241924967007,
+    "outcome": "safe_abort",
+    "peak_push_n": 46.28107624712423,
     "insertion_time_s": null,
-    "final_position_error_mm": 236.8545424275422,
-    "misalignment_deg": 0.07916394887567642,
-    "tracking_rms_mm": 3.057053934678112,
-    "tracking_max_mm": 5.951697311735223,
-    "real_time_factor": 8.728,
+    "final_position_error_mm": 207.47841318681301,
+    "misalignment_deg": 0.08866310736375066,
+    "tracking_rms_mm": 0.21096819689560828,
+    "tracking_max_mm": 0.4491988863724013,
+    "real_time_factor": 6.663622530112331,
     "hash_match": "yes",
-    "result": "FAIL"
+    "result": "pass"
   },
   {
     "scenario": "nominal",
     "seed": 1,
-    "outcome": "failure",
-    "peak_push_n": 15.74010301296533,
-    "insertion_time_s": null,
-    "final_position_error_mm": 209.091154988934,
-    "misalignment_deg": 0.04414361782668891,
-    "tracking_rms_mm": 0.5159947224406181,
-    "tracking_max_mm": 0.960154305692671,
-    "real_time_factor": 7.429569273162013,
+    "outcome": "success",
+    "peak_push_n": 36.89516236945084,
+    "insertion_time_s": 4.342,
+    "final_position_error_mm": 0.18026283851045805,
+    "misalignment_deg": 0.004044102175317157,
+    "tracking_rms_mm": 0.16351740052706576,
+    "tracking_max_mm": 0.4491988863724013,
+    "real_time_factor": 8.57819905644907,
     "hash_match": "yes",
-    "result": "FAIL"
+    "result": "pass"
   }
 ]

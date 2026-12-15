@@ -1,3 +1,3 @@
-sim: listening on 127.0.0.1:8304
+sim: listening on 127.0.0.1:8300
 robot: Done 
-{"cycles": 3191, "sim_time_s": 6.382, "wall_time_s": 0.442, "real_time_factor": 14.42, "physics_steps_per_s": 28847}
+{"cycles": 3620, "sim_time_s": 7.240, "wall_time_s": 0.422, "real_time_factor": 17.15, "physics_steps_per_s": 34296}
