@@ -1,0 +1,19 @@
+# Hardware description shared by the sim (device models) and the robot software (configuration).
+[arm]
+model = "UR10e (MuJoCo Menagerie geometry)"
+base_frame = "MuJoCo world frame"                      # the robot base is the world origin
+dh_d = [0.1807, 0.0, 0.0, 0.17415, 0.11985, 0.11655]   # m, UR10e standard DH
+dh_a = [0.0, -0.6127, -0.57155, 0.0, 0.0, 0.0]         # m
+dh_alpha = [1.5707963267948966, 0.0, 0.0, 1.5707963267948966, -1.5707963267948966, 0.0]  # rad
+joint_limits_rad = [6.2832, 6.2832, 3.1416, 6.2832, 6.2832, 6.2832]   # symmetric
+max_joint_speed_rad_s = [2.0944, 2.0944, 3.1416, 3.1416, 3.1416, 3.1416]
+
+[encoders]
+counts_per_rev = 1048576                                # 2^20
+
+[drives]
+rated_torque_nm = [330.0, 330.0, 150.0, 56.0, 56.0, 56.0]
+velocity_kp = [400.0, 400.0, 200.0, 40.0, 40.0, 40.0]   # N m per rad/s, to be tuned with the model
+velocity_ki = [4000.0, 4000.0, 2000.0, 400.0, 400.0, 400.0]
+
+# [tool] flange-to-plug-tip transform and payload mass: written by the model export (crates/sim)
