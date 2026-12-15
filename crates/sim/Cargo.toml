@@ -7,9 +7,19 @@ publish.workspace = true
 description = "Simulated hardware of the insertion cell: MuJoCo physics, device models, faults, bus server, MCAP log"
 
 [dependencies]
+clap = { version = "4", features = ["derive"] }
+mcap = { version = "0.24", default-features = false }
+prost = "0.14.6"
 proto = { path = "../proto" }
 rand = "0.9"
 rand_chacha = "0.9"
 rand_distr = "0.5"
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+tokio = { version = "1.54", features = ["macros", "net", "rt"] }
+tokio-stream = { version = "0.1.19", features = ["net"] }
 toml = "0.9"
+tonic = "0.14.10"
+
+[dev-dependencies]
+tempfile = "3.27"

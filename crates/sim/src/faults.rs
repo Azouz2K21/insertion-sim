@@ -22,6 +22,8 @@ pub struct Effects {
 /// A fault that started or ended at a period.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
+    /// Sim time the change takes effect, ns.
+    pub time_ns: u64,
     pub started: bool,
     pub name: &'static str,
     pub detail: String,
@@ -53,6 +55,7 @@ impl FaultSchedule {
             let on = is_active(f, k, self.period_ns);
             if on != self.was_active[i] {
                 changes.push(Change {
+                    time_ns: effect_time(f, k, self.period_ns),
                     started: on,
                     name: f.kind.name(),
                     detail: detail(f),
@@ -71,13 +74,21 @@ fn ns(s: f64) -> u64 {
     (s * 1e9).round() as u64
 }
 
+/// Message loss acts on the cycle start, device faults on the frame time at the period end.
+fn effect_time(f: &Fault, k: u64, period_ns: u64) -> u64 {
+    match f.kind {
+        FaultKind::MessageLoss => k * period_ns,
+        _ => (k + 1) * period_ns,
+    }
+}
+
 fn is_active(f: &Fault, k: u64, period_ns: u64) -> bool {
     let start = ns(f.start_s);
     if f.kind == FaultKind::MessageLoss {
         let first = start.div_ceil(period_ns);
         return k >= first && k < first + u64::from(f.count.unwrap_or(1));
     }
-    let t = k * period_ns;
+    let t = effect_time(f, k, period_ns);
     t >= start && f.duration_s.is_none_or(|d| t < start + ns(d))
 }
 
@@ -168,13 +179,13 @@ mod tests {
             PERIOD,
         );
         let on: Vec<bool> = (0..6).map(|k| s.period(k).0.encoder_dropout[2]).collect();
-        assert_eq!(on, [false, false, true, true, false, false]);
+        assert_eq!(on, [false, true, true, false, false, false]);
     }
 
     #[test]
     fn changes_are_reported_once() {
         let mut s = FaultSchedule::new(
-            vec![fault(FaultKind::StuckJoint, 0.002, Some(0.002))],
+            vec![fault(FaultKind::StuckJoint, 0.004, Some(0.002))],
             PERIOD,
         );
         assert!(s.period(0).1.is_empty());
@@ -182,12 +193,14 @@ mod tests {
         assert_eq!(
             start,
             vec![Change {
+                time_ns: 4_000_000,
                 started: true,
                 name: "stuck_joint",
                 detail: "joint 2".into()
             }]
         );
-        assert!(!s.period(2).1[0].started);
+        let end = &s.period(2).1[0];
+        assert!(!end.started && end.time_ns == 6_000_000);
         assert!(s.period(3).1.is_empty());
     }
 

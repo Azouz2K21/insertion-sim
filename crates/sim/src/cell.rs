@@ -159,6 +159,11 @@ impl Cell {
         self.data.step(&self.model);
     }
 
+    /// Recompute sensors, poses and contacts for the current state (a step leaves them one step behind).
+    pub fn update_outputs(&mut self) {
+        self.data.forward(&self.model);
+    }
+
     fn move_anchor(&mut self, t: f64) {
         let mut p = self.socket_rest.position;
         for s in &self.motion {
@@ -225,6 +230,14 @@ impl Cell {
         )
     }
 
+    /// Insertion depth at which the plug is seated, m.
+    pub fn seat_depth(&self) -> f64 {
+        dot(
+            sub(self.site(self.seat).position, self.socket().position),
+            self.socket().axis(2),
+        )
+    }
+
     /// Plug tip depth past the socket mouth along the socket axis, m.
     pub fn insertion_depth(&self) -> f64 {
         dot(
@@ -282,6 +295,7 @@ mod tests {
         assert!((dot(d, rest.axis(2)) + 0.20).abs() < 1e-5, "{d:?}");
         assert!((dot(d, rest.axis(1)) + 0.10).abs() < 1e-5, "{d:?}");
         assert!((c.to_seat() - 0.429).abs() < 1e-5);
+        assert!((c.seat_depth() - 0.229).abs() < 1e-6);
         assert!((c.insertion_depth() + 0.20).abs() < 1e-5);
     }
 

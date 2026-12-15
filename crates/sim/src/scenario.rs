@@ -225,6 +225,12 @@ mod tests {
     }
 
     #[test]
+    fn empty_fault_list_loads() {
+        let text = NOMINAL.replace("seed = 1", "seed = 1\nfaults = []");
+        assert!(Scenario::parse(&text).unwrap().faults.is_empty());
+    }
+
+    #[test]
     fn missing_fault_field_is_an_error() {
         let text = format!("{NOMINAL}\n[[faults]]\nkind = \"stuck_joint\"\nstart_s = 1.0\n");
         assert!(Scenario::parse(&text).unwrap_err().contains("joint"));
