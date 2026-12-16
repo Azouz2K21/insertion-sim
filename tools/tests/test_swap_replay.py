@@ -44,12 +44,17 @@ def test_frames_slow_down_while_the_button_works():
     assert gaps[0] == 0.2 and 0.05 in gaps and ts[-1] == 4.0
 
 
-def test_the_inset_shows_while_pressed_and_after_the_latch_changes():
-    changes = [(5.0, False), (20.0, True)]
-    assert swap_replay.inset_reason({"button_travel_mm": 1.0}, changes, 3.0) == "pressed"
-    assert swap_replay.inset_reason({"button_travel_mm": 0.0}, changes, 5.5) == "released"
-    assert swap_replay.inset_reason({"button_travel_mm": 0.0}, changes, 20.4) == "tick"
-    assert swap_replay.inset_reason({"button_travel_mm": 0.0}, changes, 25.0) == ""
+def test_the_inset_shows_a_press_up_to_the_latch_change_and_just_after_it():
+    travel = {0.0: 0.0, 1.0: 1.0, 5.0: 2.5, 9.0: 2.0, 30.0: 0.0, 40.0: 0.0, 41.0: 1.0, 42.0: 0.0}
+    latched = {0.0: True, 5.0: False, 41.0: True}
+    states = [{"t": t, "button_travel_mm": mm, "latched": latched.get(t, None)} for t, mm in travel.items()]
+    for s, prev in zip(states[1:], states):
+        if s["latched"] is None:
+            s["latched"] = prev["latched"]
+    windows = swap_replay.button_windows(states)
+    assert windows == [(1.0, 4.0, "pressed"), (5.0, 6.2, "released"), (41.0, 41.0, "pressed"), (41.0, 42.2, "tick")]
+    reason = lambda t: swap_replay.inset_reason(windows, t)  # noqa: E731
+    assert [reason(t) for t in (0.5, 2.0, 4.5, 5.5, 20.0, 41.5, 43.0)] == ["", "pressed", "", "released", "", "tick", ""]
 
 
 def test_latch_changes_come_from_the_states(log):
@@ -64,12 +69,11 @@ def test_render_writes_a_small_gif_and_an_mp4_with_the_button_inset(log, monkeyp
     assert gif.stat().st_size < 2_000_000 and (log.parent / "replay.mp4").stat().st_size > 0
     _, states, _ = live.read_log(log)
     times = [s["t"] for s in states]
-    changes = swap_replay.latch_changes(states)
-    ts = swap_replay.frame_times(times[0], times[-1], 4, 8.0,
-                                 (2.0, lambda t: bool(swap_replay.inset_reason(swap_replay.at(states, times, t), changes, t))))
+    windows = swap_replay.button_windows(states)
+    ts = swap_replay.frame_times(times[0], times[-1], 4, 8.0, (2.0, lambda t: bool(swap_replay.inset_reason(windows, t))))
     im = Image.open(gif)
     assert im.size == (swap_replay.WIDTH, swap_replay.HEIGHT) and im.n_frames == len(ts)
-    reasons = [swap_replay.inset_reason(swap_replay.at(states, times, t), changes, t) for t in ts]
+    reasons = [swap_replay.inset_reason(windows, t) for t in ts]
     shown = next(i for i, r in enumerate(reasons) if r)
     im.seek(shown)
     x, y = swap_replay.VIEW_W - swap_replay.INSET_W - 11, swap_replay.HEIGHT - swap_replay.INSET_H - 11

@@ -28,7 +28,9 @@ PANEL_W = WIDTH - VIEW_W
 INSET_W, INSET_H = 256, 192
 GIF_COLOURS = 127  # and one more, transparent: a pixel that did not change since the last frame
 PRESSED_MM = 0.15  # button travel that opens the inset
+LEAD_S = 3.0  # longest press shown before the latch changes
 AFTER_S = 1.2  # inset stays this long after the latch changes
+MP4_SPEED, MP4_SLOW = 2.0, 0.5  # the MP4 has no size budget: it plays slower than the GIF
 BG, CARD, LINE = (22, 26, 31), (30, 35, 42), (48, 54, 62)
 INK, INK2, INK3 = (236, 238, 241), (160, 168, 177), (112, 120, 130)
 GOOD, WARN, BAD, ACCENT = (10, 172, 35), (251, 179, 21), (220, 60, 61), (51, 140, 237)
@@ -60,12 +62,32 @@ def latch_changes(states) -> list[tuple[float, bool]]:
     return out
 
 
-def inset_reason(state, changes, t) -> str:
-    """Why the button inset shows now ("pressed", "tick", "released"), or ""."""
-    recent = [latched for when, latched in changes if when <= t < when + AFTER_S]
-    if recent:
-        return "tick" if recent[-1] else "released"
-    return "pressed" if state.get("button_travel_mm", 0.0) > PRESSED_MM else ""
+def button_windows(states) -> list[tuple[float, float, str]]:
+    """(start, end, reason) of the inset: each press up to the latch change (at most LEAD_S), then AFTER_S after
+    each change ("released" or "tick")."""
+    changes = latch_changes(states)
+    presses, up = [], None
+    for s in states:
+        pressed = s.get("button_travel_mm", 0.0) > PRESSED_MM
+        if pressed and up is None:
+            up = s["t"]
+        elif not pressed and up is not None:
+            presses.append((up, s["t"]))
+            up = None
+    if up is not None:
+        presses.append((up, states[-1]["t"]))
+    out = []
+    for up, down in presses:
+        change = min((when for when, _ in changes if when >= up), default=math.inf)
+        out.append((up, min(down, up + LEAD_S, change), "pressed"))
+    out += [(when, when + AFTER_S, "tick" if latched else "released") for when, latched in changes]
+    return sorted(out)
+
+
+def inset_reason(windows, t) -> str:
+    """Why the button inset shows at sim time t ("pressed", "released", "tick"), or ""; a latch change wins."""
+    hits = [reason for start, end, reason in windows if start <= t < end]
+    return next((r for r in hits if r != "pressed"), hits[0] if hits else "")
 
 
 def font(size: int, bold: bool = False):
@@ -87,11 +109,13 @@ def pretty(name: str) -> str:
 class Panel:
     """The status column beside the 3D view."""
 
-    def __init__(self, hello, states):
+    def __init__(self, hello, states, events=()):
         self.hello = hello
         self.steps = hello.get("steps", [])
         self.limits = hello.get("checks", {})
-        th = hello.get("thresholds", {})
+        self.done_t = next((e["t"] for e in events if e.get("text", "").startswith("sequence done")), None)
+        self.stop = next(((e["t"], e["text"]) for e in events if e.get("text", "").startswith("safe stop")), None)
+        th = live.thresholds(hello)
         self.release = next((v for k, v in th.items() if "release" in k), None)
         self.latch = next((v for k, v in th.items() if "latch" in k and "release" not in k), None)
         self.starts = {}
@@ -130,10 +154,12 @@ class Panel:
         return np.asarray(img)
 
     def sequence(self, d, y, state, t) -> int:
-        i = state.get("step_index", 0)
+        done = self.done_t is not None and t >= self.done_t
+        stopped = self.stop is not None and t >= self.stop[0]
+        i = len(self.steps) if done else state.get("step_index", 0)
         row = min(19, (HEIGHT - 300) // max(1, len(self.steps)))
         for k, name in enumerate(self.steps):
-            colour = GOOD if k < i else ACCENT if k == i else LINE
+            colour = GOOD if k < i else (BAD if stopped else ACCENT) if k == i else LINE
             if k == i:
                 d.rounded_rectangle((10, y - 2, PANEL_W - 10, y + row - 3), radius=5, fill=CARD)
             d.ellipse((18, y + 3, 28, y + 13), fill=colour)
@@ -142,15 +168,21 @@ class Panel:
             if k < i and start is not None and end is not None:
                 d.text((PANEL_W - 16, y), f"{end - start:.1f} s", font=self.f["small"], fill=INK2, anchor="ra")
             elif k == i and start is not None:
-                d.text((PANEL_W - 16, y), f"{t - start:.1f} s", font=self.f["small"], fill=INK, anchor="ra")
+                shown = (self.stop[0] if stopped else t) - start
+                d.text((PANEL_W - 16, y), f"{shown:.1f} s", font=self.f["small"], fill=INK, anchor="ra")
+            elif k == len(self.steps) - 1 and done and start is not None:
+                d.text((PANEL_W - 16, y), f"{self.done_t - start:.1f} s", font=self.f["small"], fill=INK2, anchor="ra")
             y += row
-        if i >= len(self.steps):
-            d.text((36, y), "sequence done", font=self.f["bold"], fill=GOOD)
+        if done or stopped:
+            text, colour = ("sequence done", GOOD) if done else (self.stop[1], BAD)
+            while d.textlength(text, font=self.f["bold"]) > PANEL_W - 52:
+                text = text[:-2] + "…"
+            d.text((36, y), text, font=self.f["bold"], fill=colour)
             y += row
         return y
 
     def button(self, d, y, state) -> int:
-        travel = state.get("button_travel_mm", 0.0)
+        travel = max(state.get("button_travel_mm", 0.0), 0.0)
         latched = state.get("latched")
         d.text((16, y), f"{travel:.2f} mm", font=self.f["big"], fill=INK)
         label, colour = ("locked", GOOD) if latched else ("open", WARN)
@@ -224,18 +256,18 @@ def inset_frame(rgb: np.ndarray, reason: str, travel: float, fonts) -> np.ndarra
     return np.asarray(img)
 
 
-def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float = 2.0, slow: float = 0.5,
+def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float = 5.0, slow: float = 1.0,
            mp4: bool = True) -> Path:
-    """Writes replay.gif (and replay.mp4) for a JSON-lines log into out (default: the log's folder); the video plays
-    speed sim seconds per second, slow ones while the latch button is pressed or ticks."""
+    """Writes replay.gif (and replay.mp4) for a JSON-lines log into out (default: the log's folder). The GIF plays
+    speed sim seconds per second, slow ones while the latch button works; the MP4 plays MP4_SPEED and MP4_SLOW."""
     out = out or log.parent
     out.mkdir(parents=True, exist_ok=True)
-    hello, states, _ = live.read_log(log)
+    hello, states, events = live.read_log(log)
     times = [s["t"] for s in states]
-    changes = latch_changes(states)
-    panel = Panel(hello, states)
+    windows = button_windows(states)
+    panel = Panel(hello, states, events)
     model, data = live.load_model(live.ROOT / hello["model"], VIEW_W, HEIGHT)
-    looks = live.targets(model)
+    looks = live.targets(model, hello["model"])
     main_cam, inset_cam = mujoco.MjvCamera(), mujoco.MjvCamera()
     with mujoco.Renderer(model, HEIGHT, VIEW_W) as view, mujoco.Renderer(model, INSET_H, INSET_W) as close:
 
@@ -247,7 +279,7 @@ def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float =
             live.aim(main_cam, model, data, looks, "cell")
             view.update_scene(data, camera=main_cam)
             rgb = view.render().copy()
-            reason = inset_reason(state, changes, t)
+            reason = inset_reason(windows, t)
             if reason:
                 live.aim(inset_cam, model, data, looks, "button")
                 close.update_scene(data, camera=inset_cam)
@@ -255,26 +287,24 @@ def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float =
                 rgb[HEIGHT - INSET_H - 12:HEIGHT - 12, VIEW_W - INSET_W - 12:VIEW_W - 12] = small
             return np.hstack([rgb, panel.image(state, t)])
 
-        ts = frame_times(times[0], times[-1], fps, speed,
-                         (slow, lambda t: bool(inset_reason(at(states, times, t), changes, t))))
-        pressed = next((t for t in ts if inset_reason(at(states, times, t), changes, t)), ts[len(ts) // 2])
+        working = lambda t: bool(inset_reason(windows, t))  # noqa: E731
+        ts = frame_times(times[0], times[-1], fps, speed, (slow, working))
+        pressed = windows[0][0] if windows else ts[len(ts) // 2]
         # one palette for every frame, from the start, a pressed button and the end: no flicker
         sample = np.vstack([frame(ts[0]), frame(pressed), frame(ts[-1])])
         palette = Image.fromarray(sample).quantize(colors=GIF_COLOURS)
-        video = imageio.get_writer(out / "replay.mp4", fps=fps, quality=7) if mp4 else None
         images, last = [], None
         for t in ts:
-            rgb = frame(t)
-            index = np.asarray(Image.fromarray(rgb).quantize(palette=palette, dither=Image.Dither.NONE))
+            index = np.asarray(Image.fromarray(frame(t)).quantize(palette=palette, dither=Image.Dither.NONE))
             delta = index.copy()
             if last is not None:
                 delta[index == last] = GIF_COLOURS
             last = index
             images.append(gif_frame(delta, palette))
-            if video is not None:
-                video.append_data(rgb)
-        if video is not None:
-            video.close()
+        if mp4:
+            with imageio.get_writer(out / "replay.mp4", fps=fps, quality=7) as video:
+                for t in frame_times(times[0], times[-1], fps, MP4_SPEED, (MP4_SLOW, working)):
+                    video.append_data(frame(t))
     durations = [round(1000 / fps)] * (len(images) - 1) + [3000]
     gif = out / "replay.gif"
     images[0].save(gif, save_all=True, append_images=images[1:], duration=durations, loop=0, disposal=1,
@@ -295,8 +325,8 @@ def main(argv=None) -> int:
     parser.add_argument("log", type=Path, help="JSON-lines log of a swap run (swap --log-jsonl)")
     parser.add_argument("--out", type=Path, help="folder for replay.gif and replay.mp4 (default: the log's folder)")
     parser.add_argument("--fps", type=float, default=10.0, help="frames per second of video")
-    parser.add_argument("--speed", type=float, default=2.0, help="sim seconds per second of video")
-    parser.add_argument("--slow", type=float, default=0.5, help="sim seconds per second while the button works")
+    parser.add_argument("--speed", type=float, default=5.0, help="sim seconds per second of the GIF")
+    parser.add_argument("--slow", type=float, default=1.0, help="the same while the latch button works")
     parser.add_argument("--no-mp4", action="store_true", help="write the GIF only")
     args = parser.parse_args(argv)
     gif = render(args.log, args.out, fps=args.fps, speed=args.speed, slow=args.slow, mp4=not args.no_mp4)
