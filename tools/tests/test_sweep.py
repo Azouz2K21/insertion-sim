@@ -17,21 +17,24 @@ def write(out, scenario, seed, push, outcome="success", faults=(), **extra):
     (folder / "summary.json").write_text(json.dumps(summary))
 
 
-def test_push_criterion_is_the_95th_percentile(tmp_path):
+def test_push_limit_holds_for_every_run(tmp_path):
     for seed in range(20):
         write(tmp_path, "nominal", seed, 150.0 if seed == 7 else 100.0 + seed)
     result = sweep.analyse(sweep.load(tmp_path))
     nominal = result["scenarios"]["nominal"]
-    assert nominal["passed"] and result["passed"]
+    assert not nominal["passed"] and nominal["failed_seeds"] == [7] and nominal["push_max_n"] == 150.0
     push = result["distributions"]["nominal"]["peak_push_n"]
     assert push["max"] == 150.0 and push["median"] == pytest.approx(110.5) and push["n"] == 20
     assert result["distributions"]["nominal"]["tracking_rms_mm"]["n"] == 0
 
 
-def test_two_pushes_over_in_twenty_fail_the_sweep(tmp_path):
-    for seed in range(20):
-        write(tmp_path, "nominal", seed, 150.0 if seed in (3, 7) else 100.0)
-    assert not sweep.analyse(sweep.load(tmp_path))["passed"]
+def test_markdown_tables(tmp_path):
+    for seed in range(3):
+        write(tmp_path, "nominal", seed, 100.0)
+    md = tmp_path / "sweep.md"
+    assert sweep.main([str(tmp_path), "--markdown", str(md)]) == 0
+    text = md.read_text()
+    assert "| nominal | none | 3 | 3 | 0 | 0 | 0 | pass |" in text and "| nominal | 100.0 / 100.0 / 100.0 |" in text
 
 
 def test_any_other_failed_check_fails_the_scenario(tmp_path):

@@ -254,9 +254,9 @@ def sweep_page(out_dir: Path, every_run: bool = False) -> Path:
     """Writes out_dir/report.html for every summary under it, with run pages for the failed runs (or all)."""
     summaries = sweep.load(out_dir)
     result = sweep.analyse(summaries)
-    verdicts = table([[name, s["runs"], ", ".join(map(str, s["failed_seeds"])) or "-", s["push_p95_n"],
+    verdicts = table([[name, s["runs"], ", ".join(map(str, s["failed_seeds"])) or "-", s["push_max_n"],
                        s["push_limit_n"], verdict(s["passed"])] for name, s in result["scenarios"].items()],
-                     ["scenario", "runs", "failed seeds", "push p95 (N)", "push limit (N)", "verdict"])
+                     ["scenario", "runs", "failed seeds", "push max (N)", "push limit (N)", "verdict"])
     runs = []
     for s in summaries:
         folder = out_dir / s["scenario"] / str(s["seed"])
