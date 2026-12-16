@@ -239,9 +239,13 @@ class Viewer:
         self.preset = CAMERAS[0][0]
         self.adjust = [0.0, 0.0, 1.0]  # the page's drag: azimuth (deg), elevation (deg), zoom factor
         self.error = None
+        self.running = True
 
     def start(self) -> None:
         threading.Thread(target=self.run, daemon=True).start()
+
+    def stop(self) -> None:
+        self.running = False
 
     def cameras(self) -> dict:
         return {"presets": [{"key": c[0], "label": c[1]} for c in CAMERAS], "current": self.preset,
@@ -282,7 +286,7 @@ class Viewer:
             return
         loaded, renderer = None, None
         camera = mujoco.MjvCamera()
-        while True:
+        while self.running:
             hello = self.relay.hello
             if hello is None or self.watchers == 0:
                 time.sleep(0.05)
@@ -314,6 +318,8 @@ class Viewer:
                 continue
             self.publish(rgb, Image)
             time.sleep(max(0.0, 1 / self.fps - (time.monotonic() - started)))
+        if renderer is not None:
+            renderer.close()
 
     def publish(self, rgb, image_module) -> None:
         import io
@@ -485,6 +491,7 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        viewer.stop()
         relay.stop()
         server.server_close()
     return 0
