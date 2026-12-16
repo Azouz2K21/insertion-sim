@@ -98,7 +98,7 @@ class Relay:
 
     def start(self) -> None:
         self.proc = subprocess.Popen(self.argv, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                                     encoding="utf-8", bufsize=1)
+                                     encoding="utf-8", errors="replace", bufsize=1)
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
     def alive(self) -> bool:
@@ -195,8 +195,11 @@ class Relay:
             self.note("cell process started again")
             return
         with self.lock:
-            self.proc.stdin.write(json.dumps(cmd) + "\n")
-            self.proc.stdin.flush()
+            try:
+                self.proc.stdin.write(json.dumps(cmd) + "\n")
+                self.proc.stdin.flush()
+            except OSError as e:
+                raise RuntimeError(f"the cell process stopped reading commands: {e}") from e
             self.note("dashboard: " + describe(cmd, self.hello))
 
 
@@ -443,6 +446,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 while True:
                     jpeg, seen = self.viewer.next_frame(seen)
+                    jpeg = jpeg or self.viewer.frame  # a repeat now and then finds a page that has gone
                     if jpeg is not None:
                         self.wfile.write(mjpeg_part(jpeg))
                         self.wfile.flush()
