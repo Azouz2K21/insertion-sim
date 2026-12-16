@@ -80,6 +80,24 @@ def check_command(cmd) -> None:
         raise ValueError("speed takes a number")
 
 
+def read_log(path: Path):
+    """(hello, states, events) of a JSON-lines log of the protocol, as `swap --log-jsonl` writes it."""
+    hello, states, events = None, [], []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            msg = json.loads(line) if line.strip() else {}
+            kind = msg.get("type")
+            if kind == "hello":
+                hello = msg
+            elif kind == "state":
+                states.append(msg)
+            elif kind == "event":
+                events.append(msg)
+    if hello is None or not states:
+        raise ValueError(f"{path}: needs a hello and at least one state")
+    return hello, states, events
+
+
 class Relay:
     """Runs the cell process, keeps its hello, recent states and events, and fans its lines out to the pages."""
 
@@ -234,6 +252,27 @@ def load_model(path: Path, width: int, height: int):
     return model, mujoco.MjData(model)
 
 
+def aim(camera, model, data, targets: dict, preset: str, adjust=(0.0, 0.0, 1.0)) -> None:
+    """Points a free camera as a preset says, at its target's current position, turned and zoomed by adjust."""
+    import mujoco
+
+    key, _, names, offset, distance, azimuth, elevation = next(c for c in CAMERAS if c[0] == preset)
+    found = targets.get(key)
+    if found is None:
+        camera.lookat[:] = model.stat.center + offset
+    else:
+        kind, i = found
+        camera.lookat[:] = (data.site_xpos[i] if kind == mujoco.mjtObj.mjOBJ_SITE else data.xpos[i]) + offset
+    camera.distance = distance * adjust[2]
+    camera.azimuth = azimuth + adjust[0]
+    camera.elevation = max(-89.0, min(89.0, elevation + adjust[1]))
+
+
+def targets(model) -> dict:
+    """Preset key -> what it looks at in this model (None: the model's centre)."""
+    return {c[0]: find(model, c[2]) for c in CAMERAS}
+
+
 class Viewer:
     """Renders the cell at the latest qpos into JPEG frames while at least one page watches."""
 
@@ -276,20 +315,6 @@ class Viewer:
         if "zoom" in req:
             self.adjust[2] = max(0.2, min(5.0, self.adjust[2] * float(req["zoom"])))
 
-    def aim(self, camera, model, data, targets) -> None:
-        import mujoco
-
-        key, _, names, offset, distance, azimuth, elevation = next(c for c in CAMERAS if c[0] == self.preset)
-        found = targets.get(key)
-        if found is None:
-            camera.lookat[:] = model.stat.center + offset
-        else:
-            kind, i = found
-            camera.lookat[:] = (data.site_xpos[i] if kind == mujoco.mjtObj.mjOBJ_SITE else data.xpos[i]) + offset
-        camera.distance = distance * self.adjust[2]
-        camera.azimuth = azimuth + self.adjust[0]
-        camera.elevation = max(-89.0, min(89.0, elevation + self.adjust[1]))
-
     def run(self) -> None:
         try:
             import mujoco
@@ -310,7 +335,7 @@ class Viewer:
                         renderer.close()
                     model, data = load_model(ROOT / hello["model"], self.width, self.height)
                     renderer = mujoco.Renderer(model, self.height, self.width)
-                    targets = {c[0]: find(model, c[2]) for c in CAMERAS}
+                    looks = targets(model)
                     loaded, self.error = hello.get("model"), None
                 except Exception as e:  # noqa: BLE001 - a broken view must not stop the dashboard
                     renderer = None
@@ -327,7 +352,7 @@ class Viewer:
                     else:
                         self.fail(f"3D view frozen: qpos has {len(qpos)} values, {hello['model']} has nq = {model.nq}")
                 mujoco.mj_kinematics(model, data)
-                self.aim(camera, model, data, targets)
+                aim(camera, model, data, looks, self.preset, self.adjust)
                 renderer.update_scene(data, camera=camera)
                 rgb = renderer.render()
             except Exception as e:  # noqa: BLE001

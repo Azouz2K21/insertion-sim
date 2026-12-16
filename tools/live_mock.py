@@ -1,6 +1,7 @@
 """Stand-in for `swap --live`: the battery-swap live protocol on stdin/stdout, with synthetic but plausible data.
 
-    python tools/live_mock.py [--speed 1.0]
+    python tools/live_mock.py --live [--speed 1.0]                 paced, like swap --live
+    python tools/live_mock.py --seed 1 --log-jsonl out/run.jsonl   a whole run as fast as it goes, like swap --log-jsonl
 
 Two simple six-joint arms (tools/live/mock_cell.xml): arm A holds the drone, arm B presses the latch, swaps the battery
 in the rack and slides the charged one back in; arm A then sets the drone on the pad and it takes off. Params, faults,
@@ -8,6 +9,7 @@ pause, speed and restart act on the motion, the forces and the checks as they wo
 """
 
 import argparse
+import hashlib
 import json
 import math
 import queue
@@ -15,6 +17,7 @@ import random
 import sys
 import threading
 import time
+from pathlib import Path
 
 MODEL = "tools/live/mock_cell.xml"
 RATE = 30  # states per wall second
@@ -479,12 +482,9 @@ class Mock:
         return list(p) + yaw_quat(SLOTS[where] + math.pi)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--live", action="store_true", help="accepted for parity with the real binary")
-    parser.add_argument("--speed", type=float, default=1.0, help="sim seconds per wall second")
-    args = parser.parse_args(argv)
-    mock = Mock(speed=args.speed)
+def live(speed):
+    """Paced to wall clock x speed: lines on stdout, commands from stdin, until stdin closes."""
+    mock = Mock(speed=speed)
     commands = queue.Queue()
 
     def read():
@@ -518,6 +518,58 @@ def main(argv=None):
             return 0
         next_tick += 1 / RATE
         time.sleep(max(0.0, next_tick - time.monotonic()))
+
+
+def batch(seed, out, log_path, tail_s=1.5, max_s=90.0):
+    """As fast as it goes: the protocol's lines into log_path and out/summary.json, like `swap --log-jsonl`."""
+    mock = Mock(seed=seed)
+    out.mkdir(parents=True, exist_ok=True)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    steps = [{"name": name, "start_s": None, "end_s": None, "timeout_s": 20.0} for name, _ in STEPS]
+    steps[0]["start_s"] = 0.0
+    peaks, index, end = {}, 0, None
+    started = time.monotonic()
+    with open(log_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(mock.hello(), separators=(",", ":")) + "\n")
+        while not (end is not None and mock.t >= end) and mock.t < max_s:
+            mock.tick(1 / RATE)
+            for msg in mock.out:
+                f.write(json.dumps(msg, separators=(",", ":")) + "\n")
+                if msg["type"] != "state":
+                    continue
+                if msg["step_index"] != index:
+                    steps[index]["end_s"] = msg["t"]
+                    index = msg["step_index"]
+                    if index < len(steps):
+                        steps[index]["start_s"] = msg["t"]
+                for name, c in msg["checks"].items():
+                    peaks[name] = max(peaks.get(name, 0.0), c["value"])
+            mock.out.clear()
+            if mock.done and end is None:
+                end = mock.t + tail_s
+    wall_s = time.monotonic() - started
+    summary = {"seed": seed, "outcome": "done" if mock.done else "safe_stop", "sim_time_s": round(mock.t, 3),
+               "wall_time_s": round(wall_s, 2), "real_time_factor": round(mock.t / max(wall_s, 1e-9), 1),
+               "steps": steps, "metrics": {k: round(v, 3) for k, v in peaks.items()},
+               "hash": hashlib.sha256(log_path.read_bytes()).hexdigest()}
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(summary))
+    return 0 if mock.done else 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--live", action="store_true", help="paced, commands on stdin (else a batch run)")
+    parser.add_argument("--speed", type=float, default=1.0, help="sim seconds per wall second")
+    parser.add_argument("--seed", type=int, default=1, help="noise seed of a batch run")
+    parser.add_argument("--out", type=Path, help="folder for summary.json (default: the log's folder)")
+    parser.add_argument("--log-jsonl", type=Path, help="write the run's lines here (batch run)")
+    args = parser.parse_args(argv)
+    if args.live:
+        return live(args.speed)
+    if not args.log_jsonl:
+        parser.error("give --live, or --log-jsonl for a batch run")
+    return batch(args.seed, args.out or args.log_jsonl.parent, args.log_jsonl)
 
 
 if __name__ == "__main__":
