@@ -36,6 +36,14 @@ jobs:
         run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
       - name: Smoke suite at ideal fidelity (each scenario once, the original device models)
         run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --fidelity ideal --jobs 4 --out out/ideal --markdown "$GITHUB_STEP_SUMMARY"
+      - name: Paced nominal run (pace 1, same hash as the unpaced run; misses reported, not checked)
+        run: |
+          python tools/run.py scenarios/nominal.toml --pace 1 --out out/paced --markdown "$GITHUB_STEP_SUMMARY"
+          python tools/dethash.py --compare out/nominal/1/run.mcap out/paced/nominal/1/run.mcap | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Python controller example over gRPC (2 s of sim time at pace 1)
+        run: |
+          python examples/python_controller/run.py --seconds 2 --pace 1 | tee python_controller.txt
+          { echo '```'; cat python_controller.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Report
         if: always() && hashFiles('out/*/*/summary.json') != ''
         run: python tools/report.py out --sweep --every-run

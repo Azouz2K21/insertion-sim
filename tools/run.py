@@ -68,14 +68,24 @@ def wait_for_port(port: int, process: subprocess.Popen, timeout_s: float) -> Non
     raise RuntimeError(f"sim not listening on port {port} after {timeout_s} s")
 
 
+def realtime(log: Path) -> dict | None:
+    """The timing report a paced sim prints at the end of its log, if any."""
+    for line in reversed(log.read_text(errors="replace").splitlines()):
+        if line.startswith('{"realtime":'):
+            return json.loads(line)["realtime"]
+    return None
+
+
 def run_once(scenario: Path, seed: int, mcap: Path, args, port: int) -> dict:
-    """One sim and robot pair; returns wall time and exit codes."""
+    """One sim and robot pair; returns wall time, exit codes and, for a paced run, the sim's timing report."""
     mcap.parent.mkdir(parents=True, exist_ok=True)
     log = open(mcap.with_suffix(".log"), "w")
     start = time.monotonic()
     fidelity = ["--fidelity", args.fidelity] if args.fidelity else []
+    pace = getattr(args, "pace", 0.0)
+    paced = ["--pace", str(pace), "--timing", str(mcap.with_suffix(".timing.csv"))] if pace else []
     sim = subprocess.Popen(binary(args.bin_dir, "sim") + ["--scenario", str(scenario), "--seed", str(seed),
-                                                          "--port", str(port), "--out", str(mcap)] + fidelity,
+                                                          "--port", str(port), "--out", str(mcap)] + fidelity + paced,
                            stdout=log, stderr=subprocess.STDOUT)
     robot = None
     try:
@@ -91,7 +101,10 @@ def run_once(scenario: Path, seed: int, mcap: Path, args, port: int) -> dict:
                 process.kill()
                 process.wait()
         log.close()
-    return {"wall_time_s": time.monotonic() - start, "sim_exit": sim.returncode, "robot_exit": robot.returncode}
+    result = {"wall_time_s": time.monotonic() - start, "sim_exit": sim.returncode, "robot_exit": robot.returncode}
+    if pace:
+        result["realtime"] = realtime(mcap.with_suffix(".log"))
+    return result
 
 
 def run_scenario(scenario: Path, seed: int, args, pool: PortPool) -> dict:
@@ -138,6 +151,15 @@ def markdown(summaries: list[dict]) -> str:
         lines.append(f"| {s['scenario']} | {s['seed']} | {s.get('outcome', s.get('error', ''))} | "
                      f"{'pass' if s['passed'] else 'FAIL'} | {s.get('hash', '')[:12]} | {repeat} | "
                      f"{s.get('real_time_factor', 0):.1f} |")
+    paced = [s for s in summaries if s.get("realtime")]
+    if paced:
+        spread = lambda t: f"{t['p50']:.0f} / {t['p99']:.0f} / {t['max']:.0f}"  # noqa: E731
+        lines += ["", "| Scenario | Seed | Pace | Cycles | Deadline misses | Response p50 / p99 / max (us) | "
+                  "Step (us) | Send late (us) |", "|---" * 8 + "|"]
+        for s in paced:
+            t = s["realtime"]
+            lines.append(f"| {s['scenario']} | {s['seed']} | {t['pace']} | {t['cycles']} | {t['deadline_misses']} | "
+                         f"{spread(t['response_us'])} | {spread(t['step_us'])} | {spread(t['send_late_us'])} |")
     return "\n".join(lines) + "\n"
 
 
@@ -157,6 +179,9 @@ def main(argv=None) -> int:
     parser.add_argument("--last-port", type=int, default=8399, help="highest port to use")
     parser.add_argument("--fidelity", choices=["ideal", "high"],
                         help="device model fidelity for every run (default: the scenario's, else models/robot.toml)")
+    parser.add_argument("--pace", type=float, default=0.0,
+                        help="hold the sim to the wall clock at this multiple of real time (1 = real time; "
+                             "default 0, as fast as possible); use --jobs 1 for clean timing")
     args = parser.parse_args(argv)
     jobs = []
     for scenario in args.scenarios:

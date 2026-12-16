@@ -1,4 +1,4 @@
-//! The simulated hardware process: `sim --scenario <file> --seed <n> --port <p> --out <run.mcap>`.
+//! The simulated hardware process: `sim --scenario <file> --seed <n> --port <p> --out <run.mcap> [--pace 1]`.
 
 use clap::Parser;
 use sim::hardware::{default_models, Hardware, Setup};
@@ -28,6 +28,12 @@ struct Args {
     /// Device model fidelity, ideal or high; overrides the scenario and robot.toml.
     #[arg(long)]
     fidelity: Option<sim::devices::Fidelity>,
+    /// Hold each cycle to the wall clock at this multiple of real time (1 = real time); 0 runs as fast as possible.
+    #[arg(long, default_value_t = 0.0)]
+    pace: f64,
+    /// Per-cycle wall-clock timing of a paced run (CSV); never part of the run log.
+    #[arg(long)]
+    timing: Option<PathBuf>,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -42,6 +48,9 @@ async fn main() -> ExitCode {
 }
 
 async fn run(args: Args) -> Result<(), String> {
+    if args.timing.is_some() && args.pace == 0.0 {
+        return Err("--timing needs --pace".into());
+    }
     let (scenario, scenario_text) = Scenario::load(&args.scenario)?;
     let seed = args.seed.unwrap_or(scenario.seed);
     let setup = Setup {
@@ -54,7 +63,10 @@ async fn run(args: Args) -> Result<(), String> {
     };
     let hardware = Hardware::new(setup)?;
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, args.port));
-    let stats = sim::server::serve(hardware, addr, |a| println!("sim: listening on {a}")).await?;
+    let (stats, timing) = sim::server::serve(hardware, addr, args.pace, |a| {
+        println!("sim: listening on {a}")
+    })
+    .await?;
     let sim_s = stats.sim_time_ns as f64 * 1e-9;
     println!(
         "{{\"cycles\": {}, \"sim_time_s\": {sim_s:.3}, \"wall_time_s\": {:.3}, \"real_time_factor\": {:.2}, \"physics_steps_per_s\": {:.0}}}",
@@ -63,5 +75,11 @@ async fn run(args: Args) -> Result<(), String> {
         sim_s / stats.wall_s,
         stats.physics_steps as f64 / stats.wall_s
     );
+    if let Some(timing) = timing {
+        if let Some(path) = &args.timing {
+            std::fs::write(path, timing.csv()).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        println!("{{\"realtime\": {}}}", timing.report().json());
+    }
     Ok(())
 }
