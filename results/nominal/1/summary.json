@@ -9,26 +9,30 @@
     "max_push_n": 136.0,
     "max_insert_time_s": 7.5,
     "max_final_position_error_mm": 0.5,
+    "max_final_side_load_n": 40.0,
     "max_misalignment_deg": 1.0,
     "max_tracking_rms_mm": 1.0,
-    "max_tracking_max_mm": 2.0
+    "max_tracking_max_mm": 2.0,
+    "max_seated_pull_n": 15.0
   },
-  "wall_time_s": 0.8439999995753169,
+  "wall_time_s": 0.7349999994039536,
   "sim_exit": 0,
   "robot_exit": 0,
-  "sim_time_s": 7.24,
-  "real_time_factor": 8.57819905644907,
-  "hash": "471869bc9a5d56a3cff75f76beb43e188f676dcfbd0f3b164517394fc3ce3b62",
+  "sim_time_s": 7.62,
+  "real_time_factor": 10.367346947182885,
+  "hash": "4e6fe02a1488b6052cc2ea50d9580b7e589557bb15db6878f3d12c23ecb2bbad",
   "outcome": "success",
   "final_state": "Done",
   "fault": "",
   "metrics": {
-    "peak_push_n": 36.89516236945084,
-    "insertion_time_s": 4.342,
-    "final_position_error_mm": 0.18026283851045805,
-    "misalignment_deg": 0.004044102175317157,
-    "tracking_rms_mm": 0.16351740052706576,
-    "tracking_max_mm": 0.4491988863724013
+    "peak_push_n": 36.72903885040206,
+    "insertion_time_s": 4.664,
+    "final_position_error_mm": 0.09699522449325637,
+    "final_side_load_n": 6.969036887967493,
+    "misalignment_deg": 0.003047744236001347,
+    "tracking_rms_mm": 0.16307716804779887,
+    "tracking_max_mm": 0.4491988863724013,
+    "seated_pull_n": 6.633261264985529
   },
   "checks": {
     "outcome": true,
@@ -37,9 +41,11 @@
     "max_final_position_error_mm": true,
     "max_misalignment_deg": true,
     "max_tracking_rms_mm": true,
-    "max_tracking_max_mm": true
+    "max_tracking_max_mm": true,
+    "max_seated_pull_n": true,
+    "max_final_side_load_n": true
   },
   "passed": true,
-  "hash_repeat": "471869bc9a5d56a3cff75f76beb43e188f676dcfbd0f3b164517394fc3ce3b62",
+  "hash_repeat": "4e6fe02a1488b6052cc2ea50d9580b7e589557bb15db6878f3d12c23ecb2bbad",
   "deterministic": true
 }
