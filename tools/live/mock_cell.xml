@@ -1,0 +1,185 @@
+<!-- Stand-in battery-swap cell for the dashboard mock (tools/live_mock.py): two six-joint arms, a quadcopter, two batteries,
+     a charging rack and a pad. The arm geometry matches the mock's kinematics; the qpos order is live_mock.QPOS. -->
+<mujoco model="mock_swap_cell">
+  <option timestep="0.002"/>
+  <visual>
+    <global offwidth="1600" offheight="900"/>
+    <quality shadowsize="4096"/>
+    <headlight ambient="0.35 0.35 0.35" diffuse="0.4 0.4 0.4"/>
+  </visual>
+
+  <default>
+    <geom contype="0" conaffinity="0"/>
+    <joint damping="1"/>
+    <default class="housing">
+      <geom type="cylinder" size="0.07 0.065" quat="0.7071 0.7071 0 0" material="joint"/>
+    </default>
+    <default class="finger">
+      <geom type="box" size="0.006 0.022 0.05" pos="0 0 0.05" material="dark"/>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="sky" type="skybox" builtin="gradient" rgb1="0.96 0.97 0.99" rgb2="0.72 0.77 0.84" width="256" height="256"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.86 0.88 0.9" rgb2="0.8 0.82 0.85" width="512" height="512"/>
+    <material name="floor" texture="grid" texrepeat="8 8"/>
+    <material name="arm_a" rgba="0.2 0.55 0.93 1" shininess="0.4"/>
+    <material name="arm_b" rgba="0.91 0.4 0.14 1" shininess="0.4"/>
+    <material name="joint" rgba="0.28 0.29 0.31 1"/>
+    <material name="dark" rgba="0.12 0.13 0.15 1"/>
+    <material name="steel" rgba="0.62 0.65 0.69 1" shininess="0.6"/>
+    <material name="drone" rgba="0.93 0.94 0.95 1" shininess="0.5"/>
+    <material name="battery_1" rgba="0.95 0.65 0.05 1"/>
+    <material name="battery_2" rgba="0.0 0.66 0.53 1"/>
+    <material name="button" rgba="0.86 0.24 0.24 1"/>
+    <material name="pad" rgba="0.35 0.37 0.4 1"/>
+    <material name="pad_top" rgba="0.95 0.95 0.92 1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0.5 -1 3" dir="-0.2 0.3 -1" directional="true" diffuse="0.55 0.55 0.55" castshadow="true"/>
+    <geom name="floor" type="plane" size="4 4 0.05" material="floor"/>
+
+    <!-- arm A: holds the drone; base at x = -0.7 -->
+    <body name="A_base" pos="-0.7 0 0">
+      <geom type="cylinder" size="0.13 0.15" pos="0 0 0.15" material="steel"/>
+      <body name="A_link1" pos="0 0 0.3">
+        <joint name="A_j1" axis="0 0 1"/>
+        <geom type="cylinder" size="0.08 0.075" pos="0 0 0.075" material="arm_a"/>
+        <body name="A_link2" pos="0 0 0.15">
+          <joint name="A_j2" axis="0 1 0"/>
+          <geom class="housing"/>
+          <geom type="capsule" fromto="0 0 0 0 0 0.55" size="0.055" material="arm_a"/>
+          <body name="A_link3" pos="0 0 0.55">
+            <joint name="A_j3" axis="0 1 0"/>
+            <geom class="housing" size="0.06 0.06"/>
+            <geom type="capsule" fromto="0 0 0 0 0 0.5" size="0.045" material="arm_a"/>
+            <body name="A_link4" pos="0 0 0.5">
+              <joint name="A_j4" axis="0 1 0"/>
+              <geom class="housing" size="0.05 0.055"/>
+              <body name="A_link5">
+                <joint name="A_j5" axis="0 0 1"/>
+                <geom type="capsule" fromto="0 0 0 0 0 0.06" size="0.04" material="joint"/>
+                <body name="A_link6" pos="0 0 0.06">
+                  <joint name="A_j6" axis="0 0 1"/>
+                  <geom type="cylinder" size="0.045 0.01" pos="0 0 0.01" material="steel"/>
+                  <geom type="box" size="0.06 0.035 0.04" pos="0 0 0.06" material="dark"/>
+                  <site name="A_tcp" pos="0 0 0.18" size="0.006" rgba="1 0.2 0.2 1"/>
+                  <body name="A_finger_l" pos="0 0 0.1">
+                    <joint name="A_finger_l" type="slide" axis="1 0 0"/>
+                    <geom class="finger"/>
+                  </body>
+                  <body name="A_finger_r" pos="0 0 0.1">
+                    <joint name="A_finger_r" type="slide" axis="-1 0 0"/>
+                    <geom class="finger"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+
+    <!-- arm B: presses the latch and swaps the battery; base at x = +0.7 -->
+    <body name="B_base" pos="0.7 0 0">
+      <geom type="cylinder" size="0.13 0.15" pos="0 0 0.15" material="steel"/>
+      <body name="B_link1" pos="0 0 0.3">
+        <joint name="B_j1" axis="0 0 1"/>
+        <geom type="cylinder" size="0.08 0.075" pos="0 0 0.075" material="arm_b"/>
+        <body name="B_link2" pos="0 0 0.15">
+          <joint name="B_j2" axis="0 1 0"/>
+          <geom class="housing"/>
+          <geom type="capsule" fromto="0 0 0 0 0 0.55" size="0.055" material="arm_b"/>
+          <body name="B_link3" pos="0 0 0.55">
+            <joint name="B_j3" axis="0 1 0"/>
+            <geom class="housing" size="0.06 0.06"/>
+            <geom type="capsule" fromto="0 0 0 0 0 0.5" size="0.045" material="arm_b"/>
+            <body name="B_link4" pos="0 0 0.5">
+              <joint name="B_j4" axis="0 1 0"/>
+              <geom class="housing" size="0.05 0.055"/>
+              <body name="B_link5">
+                <joint name="B_j5" axis="0 0 1"/>
+                <geom type="capsule" fromto="0 0 0 0 0 0.06" size="0.04" material="joint"/>
+                <body name="B_link6" pos="0 0 0.06">
+                  <joint name="B_j6" axis="0 0 1"/>
+                  <geom type="cylinder" size="0.045 0.01" pos="0 0 0.01" material="steel"/>
+                  <geom type="box" size="0.035 0.05 0.04" pos="0 0 0.06" material="dark"/>
+                  <site name="B_tcp" pos="0 0 0.18" size="0.006" rgba="1 0.2 0.2 1"/>
+                  <body name="B_finger_l" pos="0 0 0.1">
+                    <joint name="B_finger_l" type="slide" axis="1 0 0"/>
+                    <geom class="finger"/>
+                  </body>
+                  <body name="B_finger_r" pos="0 0 0.1">
+                    <joint name="B_finger_r" type="slide" axis="-1 0 0"/>
+                    <geom class="finger"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+
+    <!-- quadcopter: origin at the battery bay centre -->
+    <body name="drone" pos="-0.05 0 0.75">
+      <freejoint name="drone"/>
+      <geom type="box" size="0.09 0.07 0.025" pos="0 0 0.045" material="drone"/>
+      <geom type="capsule" fromto="0.05 0.05 0.045 0.17 0.17 0.045" size="0.012" material="dark"/>
+      <geom type="capsule" fromto="-0.05 0.05 0.045 -0.17 0.17 0.045" size="0.012" material="dark"/>
+      <geom type="capsule" fromto="0.05 -0.05 0.045 0.17 -0.17 0.045" size="0.012" material="dark"/>
+      <geom type="capsule" fromto="-0.05 -0.05 0.045 -0.17 -0.17 0.045" size="0.012" material="dark"/>
+      <geom type="cylinder" size="0.085 0.003" pos="0.17 0.17 0.065" rgba="0.2 0.2 0.22 0.55"/>
+      <geom type="cylinder" size="0.085 0.003" pos="-0.17 0.17 0.065" rgba="0.2 0.2 0.22 0.55"/>
+      <geom type="cylinder" size="0.085 0.003" pos="0.17 -0.17 0.065" rgba="0.2 0.2 0.22 0.55"/>
+      <geom type="cylinder" size="0.085 0.003" pos="-0.17 -0.17 0.065" rgba="0.2 0.2 0.22 0.55"/>
+      <geom type="cylinder" size="0.018 0.012" pos="0.17 0.17 0.05" material="dark"/>
+      <geom type="cylinder" size="0.018 0.012" pos="-0.17 0.17 0.05" material="dark"/>
+      <geom type="cylinder" size="0.018 0.012" pos="0.17 -0.17 0.05" material="dark"/>
+      <geom type="cylinder" size="0.018 0.012" pos="-0.17 -0.17 0.05" material="dark"/>
+      <geom type="capsule" fromto="0.06 0.08 0.02 0.08 0.1 -0.08" size="0.006" material="dark"/>
+      <geom type="capsule" fromto="-0.06 0.08 0.02 -0.08 0.1 -0.08" size="0.006" material="dark"/>
+      <geom type="capsule" fromto="0.06 -0.08 0.02 0.08 -0.1 -0.08" size="0.006" material="dark"/>
+      <geom type="capsule" fromto="-0.06 -0.08 0.02 -0.08 -0.1 -0.08" size="0.006" material="dark"/>
+      <site name="drone_bay" pos="0.08 0 0" size="0.004"/>
+    </body>
+
+    <!-- batteries: origin at the centre, latch button on the +x end -->
+    <body name="battery_1" pos="-0.05 0 0.75">
+      <freejoint name="battery_1"/>
+      <geom type="box" size="0.08 0.035 0.02" material="battery_1"/>
+      <body name="button_1" pos="0.08 0 0.006">
+        <joint name="button_1" type="slide" axis="-1 0 0"/>
+        <geom type="cylinder" size="0.008 0.005" pos="0.005 0 0" quat="0.7071 0 0.7071 0" material="button"/>
+      </body>
+    </body>
+    <body name="battery_2" pos="0.754 0.618 0.55">
+      <freejoint name="battery_2"/>
+      <geom type="box" size="0.08 0.035 0.02" material="battery_2"/>
+      <body name="button_2" pos="0.08 0 0.006">
+        <joint name="button_2" type="slide" axis="-1 0 0"/>
+        <geom type="cylinder" size="0.008 0.005" pos="0.005 0 0" quat="0.7071 0 0.7071 0" material="button"/>
+      </body>
+    </body>
+
+    <!-- charging rack: two docks facing arm B's base, battery centres 0.62 m out at 50 and 85 degrees -->
+    <body name="rack" pos="0 0 0">
+      <geom type="box" size="0.07 0.045 0.035" pos="1.1371 0.5209 0.55" euler="0 0 0.8727" material="dark"/>
+      <geom type="box" size="0.07 0.045 0.035" pos="0.7592 0.6773 0.55" euler="0 0 1.4835" material="dark"/>
+      <geom type="box" size="0.27 0.09 0.255" pos="0.96 0.62 0.255" euler="0 0 -0.39" material="steel"/>
+      <site name="slot_1" pos="1.0985 0.4749 0.55" size="0.004"/>
+      <site name="slot_2" pos="0.7540 0.6176 0.55" size="0.004"/>
+      <site name="rack_view" pos="0.93 0.56 0.55" size="0.004"/>
+    </body>
+
+    <!-- landing pad -->
+    <body name="pad" pos="-0.7 0.72 0">
+      <geom type="cylinder" size="0.2 0.12" pos="0 0 0.12" material="pad"/>
+      <geom type="cylinder" size="0.26 0.005" pos="0 0 0.245" material="pad_top"/>
+      <geom type="box" size="0.012 0.09 0.001" pos="-0.05 0 0.251" material="dark"/>
+      <geom type="box" size="0.012 0.09 0.001" pos="0.05 0 0.251" material="dark"/>
+      <geom type="box" size="0.05 0.012 0.001" pos="0 0 0.251" material="dark"/>
+    </body>
+  </worldbody>
+</mujoco>
