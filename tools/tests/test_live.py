@@ -263,36 +263,51 @@ def test_mock_model_matches_the_mock_kinematics():
     assert all(live.find(model, c[2]) for c in live.CAMERAS if c[2])
 
 
-def test_viewer_renders_jpeg_frames_while_watched(monkeypatch):
+class FakeRenderer:
+    """Stands in for the offscreen renderer, which needs a display or a GPU context."""
+
+    def __init__(self, model, height, width):
+        self.shape = (height, width, 3)
+
+    def update_scene(self, data, camera):
+        pass
+
+    def render(self):
+        import numpy as np
+
+        return np.full(self.shape, 128, np.uint8)
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def mock_viewer(monkeypatch):
     mujoco = pytest.importorskip("mujoco")
-    image = pytest.importorskip("PIL.Image")
-
-    class FakeRenderer:
-        def __init__(self, model, height, width):
-            self.shape = (height, width, 3)
-
-        def update_scene(self, data, camera):
-            pass
-
-        def render(self):
-            import numpy as np
-
-            return np.full(self.shape, 128, np.uint8)
-
-        def close(self):
-            pass
-
+    pytest.importorskip("PIL.Image")
     monkeypatch.setattr(mujoco, "Renderer", FakeRenderer)
     relay = live.Relay([])
     relay.feed(json.dumps(live_mock.Mock().hello()))
     viewer = live.Viewer(relay, fps=30, width=320, height=180)
     viewer.start()
-    try:
-        with viewer.watching():
-            jpeg, seq = viewer.next_frame(0, timeout=10)
-        assert seq > 0 and viewer.error is None
-        import io
+    yield viewer
+    viewer.stop()
 
-        assert image.open(io.BytesIO(jpeg)).size == (320, 180)
-    finally:
-        viewer.stop()
+
+def test_viewer_renders_jpeg_frames_while_watched(mock_viewer):
+    import io
+
+    from PIL import Image
+
+    with mock_viewer.watching():
+        jpeg, seq = mock_viewer.next_frame(0, timeout=10)
+    assert seq > 0 and mock_viewer.error is None
+    assert Image.open(io.BytesIO(jpeg)).size == (320, 180)
+
+
+def test_viewer_logs_a_qpos_that_does_not_fit_the_model(mock_viewer):
+    mock_viewer.relay.feed(json.dumps({"type": "state", "t": 0.0, "qpos": [0.0] * 5}))
+    with mock_viewer.watching():
+        wait_for(lambda: mock_viewer.error)
+    assert "qpos has 5 values" in mock_viewer.error
+    assert sum("qpos has 5 values" in line for line in mock_viewer.relay.events) == 1

@@ -22,7 +22,8 @@ function el(tag, cls, text) {
 
 const pretty = (name) => String(name).replace(/_/g, " ");
 const label = (name) => pretty(String(name).replace(/_(mm|n|nm|pct|kg|deg|s)$/i, ""));
-const fmtVal = (v) => (v === undefined || v === null || !isFinite(v) ? "–" : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
+const fmtVal = (v) => (typeof v === "boolean" ? (v ? "yes" : "no") : typeof v !== "number" || !isFinite(v) ? "–"
+  : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
 
 function report(what) {
   fetch("log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(what) }).catch(() => {});
@@ -198,7 +199,8 @@ function buildChecks(checks) {
     cell.append(el("span", "", label(name)), bar);
     cell.title = name;
     const now = el("td", "num", "–"), peak = el("td", "num peak", "–");
-    tr.append(first, cell, now, peak, el("td", "num", `${c.limit} ${c.unit || ""}`));
+    const limit = typeof c.limit === "number" ? `${c.limit} ${c.unit || ""}` : "–";
+    tr.append(first, cell, now, peak, el("td", "num", limit));
     body.append(tr);
     app.checkRows[name] = { tr, icon, now, peak, fill, limit: c.limit };
   }
@@ -210,7 +212,7 @@ function renderChecks(st) {
     const c = (st.checks || {})[name];
     if (!c) continue;
     if (!c.ok) app.failedOnce[name] = true;
-    const frac = r.limit ? c.value / r.limit : 0;
+    const frac = typeof c.value === "number" && r.limit ? c.value / r.limit : 0;
     const cls = !c.ok ? "fail" : app.failedOnce[name] ? "was" : frac > 0.8 ? "near" : "";
     failing += !c.ok;
     earlier += cls === "was";
@@ -424,7 +426,7 @@ function onState(st) {
   }
   stepTiming(st);
   for (const [name, c] of Object.entries(st.checks || {})) {
-    app.peaks[name] = Math.max(app.peaks[name] ?? -Infinity, c.value);
+    if (typeof c.value === "number") app.peaks[name] = Math.max(app.peaks[name] ?? -Infinity, c.value);
   }
   if (st.t !== app.lastT) app.lastAdvanceAt = performance.now();
   app.lastT = st.t;

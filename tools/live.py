@@ -94,6 +94,7 @@ class Relay:
         self.listeners = []
         self.lock = threading.RLock()
         self.proc = None
+        self.junk = 0  # lines from the cell that were not JSON
 
     def start(self) -> None:
         self.proc = subprocess.Popen(self.argv, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
@@ -126,7 +127,10 @@ class Relay:
         try:
             msg = json.loads(line)
         except json.JSONDecodeError:
-            self.note(f"not JSON from the cell: {line[:160]}", "warn")
+            self.junk += 1
+            if self.junk <= 5:
+                more = " (further ones not shown)" if self.junk == 5 else ""
+                self.note(f"not JSON from the cell: {line[:160]}{more}", "warn")
             return
         kind = msg.get("type") if isinstance(msg, dict) else None
         with self.lock:
@@ -247,6 +251,12 @@ class Viewer:
     def stop(self) -> None:
         self.running = False
 
+    def fail(self, message: str) -> None:
+        """Records why the view is off or wrong, and logs it once."""
+        if message != self.error:
+            self.error = message
+            self.relay.note(message, "warn")
+
     def cameras(self) -> dict:
         return {"presets": [{"key": c[0], "label": c[1]} for c in CAMERAS], "current": self.preset,
                 "error": self.error}
@@ -282,7 +292,7 @@ class Viewer:
             import mujoco
             from PIL import Image
         except ImportError as e:
-            self.error = f"3D view off: {e.name} is not installed"
+            self.fail(f"3D view off: {e.name} is not installed")
             return
         loaded, renderer = None, None
         camera = mujoco.MjvCamera()
@@ -300,20 +310,25 @@ class Viewer:
                     targets = {c[0]: find(model, c[2]) for c in CAMERAS}
                     loaded, self.error = hello.get("model"), None
                 except Exception as e:  # noqa: BLE001 - a broken view must not stop the dashboard
-                    renderer, self.error = None, f"3D view off: {hello.get('model')}: {e}"
+                    renderer = None
+                    self.fail(f"3D view off: {hello.get('model')}: {e}")
                     time.sleep(2.0)
                     continue
             try:
                 started = time.monotonic()
                 state = self.relay.state
-                if state is not None and len(state.get("qpos", ())) >= model.nq:
-                    data.qpos[:] = state["qpos"][:model.nq]
+                if state is not None:
+                    qpos = state.get("qpos", ())
+                    if len(qpos) == model.nq:
+                        data.qpos[:] = qpos
+                    else:
+                        self.fail(f"3D view frozen: qpos has {len(qpos)} values, {hello['model']} has nq = {model.nq}")
                 mujoco.mj_kinematics(model, data)
                 self.aim(camera, model, data, targets)
                 renderer.update_scene(data, camera=camera)
                 rgb = renderer.render()
             except Exception as e:  # noqa: BLE001
-                self.error = f"3D view off: {e}"
+                self.fail(f"3D view off: {e}")
                 time.sleep(1.0)
                 continue
             self.publish(rgb, Image)
