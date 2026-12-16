@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 
 OUTCOMES = ("success", "safe_abort", "failure", "error")
-METRICS = ("peak_push_n", "insertion_time_s", "final_position_error_mm", "misalignment_deg", "tracking_rms_mm",
-           "tracking_max_mm")
+METRICS = ("peak_push_n", "insertion_time_s", "final_position_error_mm", "final_side_load_n", "misalignment_deg",
+           "tracking_rms_mm", "tracking_max_mm")
 
 
 def load(out_dir) -> list[dict]:

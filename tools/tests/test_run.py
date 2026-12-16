@@ -71,3 +71,7 @@ def test_port_pool_skips_busy_ports():
     assert (a, b) == (8398, 8397)
     pool.release(a)
     assert (pool.acquire(), pool.acquire()) == (8399, 8398)
+
+
+def test_port_pool_starts_at_the_first_port_inside_the_range():
+    assert run.PortPool(8350).ports[0] == 8350 and run.PortPool(8000).ports[0] == 8300
