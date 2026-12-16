@@ -14,8 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
-# shadow map size, MSAA samples and how many key lights cast the (soft-edged) shadow, per preset
-PRESETS = {"full": (8192, 8, 3), "live": (2048, 4, 1)}
+# shadow map size, MSAA samples and how many key lights cast the (soft-edged) shadow, per preset: full for videos and
+# stills, replay for the GIF (one shadow keeps it under 2 MB), live for the dashboard's stream
+PRESETS = {"full": (8192, 8, 3), "replay": (8192, 8, 1), "live": (2048, 4, 1)}
 SKY_TOP, SKY_HORIZON = (0.80, 0.83, 0.87), (0.93, 0.94, 0.95)
 FENCE = (-1.9, 3.8, -3.4, 3.2)  # x0, x1, y0, y1 of the safety fence (m)
 ZONE = (-0.55, 2.4, -1.25, 1.25)
@@ -42,10 +43,7 @@ def _rgb(v: np.ndarray, tint=(1.0, 1.0, 1.0)) -> np.ndarray:
 def concrete(n: int = 1024, seed: int = 7) -> np.ndarray:
     """Polished concrete: mottling, fine aggregate and a saw-cut joint along two edges (one floor slab)."""
     rng = np.random.default_rng(seed)
-    v = 0.78 + 0.10 * (_noise(n, 1.7, rng) - 0.5) + 0.05 * (_noise(n, 1.0, rng) - 0.5)
-    v += 0.035 * (rng.random((n, n)) - 0.5)
-    specks = _noise(n, 0.2, rng) > 0.985
-    v[specks] -= 0.10
+    v = 0.78 + 0.10 * (_noise(n, 1.7, rng) - 0.5) + 0.05 * (_noise(n, 1.2, rng) - 0.5)
     v[:3, :] *= 0.55
     v[:, :3] *= 0.55
     return _rgb(v, (1.0, 0.99, 0.965))
@@ -66,7 +64,7 @@ def carbon(n: int = 128, tow: int = 8) -> np.ndarray:
     y, x = np.mgrid[0:n, 0:n]
     warp = ((x // tow + y // tow) // 2) % 2 == 0
     across = np.where(warp, (y % tow + 0.5) / tow, (x % tow + 0.5) / tow)
-    v = np.where(warp, 0.34, 0.26) + 0.30 * np.sin(np.pi * across) ** 2
+    v = np.where(warp, 0.40, 0.34) + 0.18 * np.sin(np.pi * across) ** 2
     return _rgb(v)
 
 
@@ -222,7 +220,7 @@ def _materials(s: _Spec) -> dict:
                            shininess=0.35),
         "rubber": s.material("look_rubber", (0.11, 0.11, 0.12, 1), "look_rubber", (40, 40), specular=0.08,
                              shininess=0.05),
-        "carbon": s.material("look_carbon", (0.55, 0.56, 0.6, 1), "look_carbon", (60, 60), specular=0.7,
+        "carbon": s.material("look_carbon", (0.55, 0.56, 0.6, 1), "look_carbon", (90, 90), specular=0.7,
                              shininess=0.8),
         "plastic": s.material("look_plastic", (0.07, 0.07, 0.08, 1), specular=0.45, shininess=0.6),
         "motor": s.material("look_motor", (0.62, 0.64, 0.68, 1), "look_brushed", (40, 40), specular=0.9,
@@ -464,7 +462,7 @@ def build(path, preset: str = "full"):
     spec.stat.extent, spec.stat.center = float(probe.stat.extent), list(probe.stat.center)
     spec.visual.quality.shadowsize = shadowsize
     spec.visual.quality.offsamples = samples
-    spec.visual.map.fogstart, spec.visual.map.fogend = 1.6, 5.0
+    spec.visual.map.fogstart, spec.visual.map.fogend = 9.0 / spec.stat.extent, 30.0 / spec.stat.extent  # metres
     spec.visual.map.shadowscale = 0.6
     s = _Spec(spec)
     m = _materials(s)
@@ -490,7 +488,10 @@ def load(path, width: int = 1280, height: int = 720, preset: str = "full"):
     model = build(path, preset).compile()
     model.vis.global_.offwidth = max(model.vis.global_.offwidth, width)
     model.vis.global_.offheight = max(model.vis.global_.offheight, height)
-    return model, mujoco.MjData(model)
+    data = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, data)
+    mujoco.mj_camlight(model, data)  # the lights sit in the world: place them once
+    return model, data
 
 
 def renderer(model, height: int, width: int):

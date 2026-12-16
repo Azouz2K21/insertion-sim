@@ -370,6 +370,7 @@ class Viewer:
                     flying = state.get("step") == "takeoff"
                     look.spin(model, started * 20.0 if flying else 0.0, 1.0 if flying else 0.0)
                 mujoco.mj_kinematics(model, data)
+                mujoco.mj_camlight(model, data)  # places the lights too
                 aim(camera, model, data, looks, self.preset, self.adjust)
                 renderer.update_scene(data, camera=camera)
                 rgb = renderer.render()

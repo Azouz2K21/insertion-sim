@@ -257,7 +257,7 @@ def inset_frame(rgb: np.ndarray, reason: str, travel: float, fonts) -> np.ndarra
     return np.asarray(img)
 
 
-def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float = 5.0, slow: float = 1.0,
+def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float = 6.0, slow: float = 1.0,
            mp4: bool = True) -> Path:
     """Writes replay.gif (and replay.mp4) for a JSON-lines log into out (default: the log's folder). The GIF plays
     speed sim seconds per second, slow ones while the latch button works; the MP4 plays MP4_SPEED and MP4_SLOW."""
@@ -267,7 +267,7 @@ def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float =
     times = [s["t"] for s in states]
     windows = button_windows(states)
     panel = Panel(hello, states, events)
-    model, data = live.load_model(live.ROOT / hello["model"], VIEW_W, HEIGHT)
+    model, data = live.load_model(live.ROOT / hello["model"], VIEW_W, HEIGHT, "replay")
     looks = live.targets(model, hello["model"])
     main_cam, inset_cam = mujoco.MjvCamera(), mujoco.MjvCamera()
     with look.renderer(model, HEIGHT, VIEW_W) as view, look.renderer(model, INSET_H, INSET_W) as close:
@@ -278,6 +278,7 @@ def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float =
                 data.qpos[:] = state["qpos"]
             look.spin(model, *look.rotors(states, times, t))
             mujoco.mj_kinematics(model, data)
+            mujoco.mj_camlight(model, data)  # places the lights too
             live.aim(main_cam, model, data, looks, "cell")
             view.update_scene(data, camera=main_cam)
             rgb = view.render().copy()
@@ -327,7 +328,7 @@ def main(argv=None) -> int:
     parser.add_argument("log", type=Path, help="JSON-lines log of a swap run (swap --log-jsonl)")
     parser.add_argument("--out", type=Path, help="folder for replay.gif and replay.mp4 (default: the log's folder)")
     parser.add_argument("--fps", type=float, default=10.0, help="frames per second of video")
-    parser.add_argument("--speed", type=float, default=5.0, help="sim seconds per second of the GIF")
+    parser.add_argument("--speed", type=float, default=6.0, help="sim seconds per second of the GIF")
     parser.add_argument("--slow", type=float, default=1.0, help="the same while the latch button works")
     parser.add_argument("--no-mp4", action="store_true", help="write the GIF only")
     args = parser.parse_args(argv)
