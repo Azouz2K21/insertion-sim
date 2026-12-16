@@ -222,7 +222,8 @@ mod tests {
         assert_eq!(s.params.speed_scale, 2.0);
         let cmd = command(r#"{"fault":"latch_stuck","on":true}"#).unwrap();
         apply(&mut s, cmd, &mut speed, &mut paused);
-        assert!((0..2).all(|k| s.world.button_jammed(k)) && s.faults == vec![Fault::LatchStuck]);
+        assert!(s.world.button_jammed(0) && !s.world.button_jammed(1));
+        assert_eq!(s.faults, vec![Fault::LatchStuck]);
         let texts: Vec<&str> = s.notes.iter().map(|n| n.text.as_str()).collect();
         assert!(texts[0].contains("clamped") && texts[1].contains("unknown setting nope"));
         assert!(texts[2].starts_with("fault latch_stuck on"));

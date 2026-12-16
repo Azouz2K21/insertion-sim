@@ -624,8 +624,10 @@ impl Swap {
         match fault {
             Fault::StuckJointB => self.world.set_joint_locked(B, 2, on),
             Fault::LatchStuck if self.fidelity == Fidelity::High => {
-                for k in 0..2 {
-                    self.world.jam_button(k, on.then_some(JAM_TRAVEL));
+                // A battery latched in the drone: its button jams 1.5 mm in, or where it is if pressed further.
+                for (k, latched) in self.latched().into_iter().enumerate() {
+                    let travel = JAM_TRAVEL.max(self.world.button_travel(k));
+                    self.world.jam_button(k, (on && latched).then_some(travel));
                 }
             }
             Fault::LatchStuck => self.latch.iter_mut().for_each(|l| l.stuck = on),
