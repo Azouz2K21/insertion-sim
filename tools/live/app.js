@@ -45,9 +45,11 @@ const command = (cmd) => post("command", cmd);
 
 // ---------- charts ----------
 
-function findCheck(checks, names) {
+function findCheck(checks, names, unit) {
   for (const n of names) if (checks[n]) return checks[n];
-  return null;
+  const lower = names.map((n) => n.toLowerCase());
+  const key = Object.keys(checks).find((k) => lower.some((n) => k.toLowerCase().includes(n)) && (!unit || checks[k].unit === unit));
+  return key ? checks[key] : null;
 }
 
 function thresholds(h) {
@@ -78,7 +80,7 @@ function chartDefs(h, s) {
       value: (st) => st.arms[arm].torque.map((x, j) => (100 * Math.abs(x)) / st.arms[arm].torque_limit[j]),
     });
   }
-  const errLimits = [...new Set(arms.map((a) => (findCheck(checks, [`tcp_error_${a}_mm`, `tcp_error_${a}`]) || {}).limit)
+  const errLimits = [...new Set(arms.map((a) => (findCheck(checks, [`tcp_error_${a}`, "tracking_error", "tcp_error"], "mm") || {}).limit)
     .filter((v) => v !== undefined))];
   defs.push({
     key: "error", title: "Tip tracking error", sub: "mm", unit: "mm", digits: 2, yMin: 0,
@@ -91,7 +93,7 @@ function chartDefs(h, s) {
     key: "forces", title: "Forces", sub: "N", unit: "N", digits: 1, yMin: 0,
     series: forces.map((f, i) => ({ label: label(f), color: COLORS[i % COLORS.length] })),
     limits: forces.map((f, i) => {
-      const c = findCheck(checks, [f, `${f}_max`, `max_${f}`]);
+      const c = findCheck(checks, [f, f.replace(/_n$/, "")], "N");
       return c && { value: c.limit, label: `${label(f)} limit ${c.limit} N`, color: COLORS[i % COLORS.length] };
     }).filter(Boolean),
     value: (st) => forces.map((f) => st.forces[f]),

@@ -35,8 +35,8 @@ BOUNDARY = "frame"
 CAMERAS = [
     ("cell", "Whole cell", (), (0.0, 0.0, -0.1), 2.5, 112.0, -24.0),
     ("swap", "Swap station", ("drone",), (0.1, 0.0, 0.0), 1.0, 118.0, -18.0),
-    ("button", "Latch button", ("drone_bay", "button", "latch"), (0.03, 0.0, 0.0), 0.38, 96.0, -14.0),
-    ("rack", "Charging rack", ("rack_view", "rack"), (0.0, 0.0, 0.0), 1.25, 135.0, -48.0),
+    ("button", "Latch button", ("drone_bay", "bay_seat", "button"), (0.03, 0.0, 0.0), 0.38, 96.0, -14.0),
+    ("rack", "Charging rack", ("rack_view", "slot_1", "rack"), (0.0, 0.0, 0.0), 1.25, 135.0, -48.0),
     ("pad", "Landing pad", ("pad",), (0.0, 0.0, 0.55), 2.3, 25.0, -10.0),
 ]
 
