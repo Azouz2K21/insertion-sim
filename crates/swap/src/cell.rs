@@ -44,6 +44,103 @@ pub struct Params {
     pub hover_m: f64,
 }
 
+/// Name, range, unit and meaning of a setting.
+pub struct ParamSpec {
+    pub name: &'static str,
+    pub min: f64,
+    pub max: f64,
+    pub unit: &'static str,
+    pub desc: &'static str,
+}
+
+/// Every setting, in the order of `Params::values`.
+pub const PARAM_SPECS: [ParamSpec; 7] = [
+    ParamSpec {
+        name: "speed_scale",
+        min: 0.25,
+        max: 2.0,
+        unit: "x",
+        desc: "scales the speed of every arm move",
+    },
+    ParamSpec {
+        name: "tip_gain_per_s",
+        min: 1.0,
+        max: 20.0,
+        unit: "1/s",
+        desc: "how hard each arm pulls its tool back onto its path",
+    },
+    ParamSpec {
+        name: "grip_force_n",
+        min: 10.0,
+        max: 80.0,
+        unit: "N",
+        desc: "squeeze of each finger; also how fast the fingers close",
+    },
+    ParamSpec {
+        name: "press_depth_mm",
+        min: 1.0,
+        max: 6.0,
+        unit: "mm",
+        desc: "how far arm B pushes the latch button; the latch frees past 3 mm",
+    },
+    ParamSpec {
+        name: "insert_speed_mm_s",
+        min: 5.0,
+        max: 80.0,
+        unit: "mm/s",
+        desc: "speed of the battery along the bay rails, out and in",
+    },
+    ParamSpec {
+        name: "charge_rate_pct_s",
+        min: 0.1,
+        max: 10.0,
+        unit: "%/s",
+        desc: "charge rate in the rack, time-compressed",
+    },
+    ParamSpec {
+        name: "hover_m",
+        min: 0.3,
+        max: 1.5,
+        unit: "m",
+        desc: "hover height above the pad after takeoff",
+    },
+];
+
+impl Params {
+    /// Values in the order of `PARAM_SPECS`.
+    pub fn values(&self) -> [f64; 7] {
+        [
+            self.speed_scale,
+            self.tip_gain_per_s,
+            self.grip_force_n,
+            self.press_depth_mm,
+            self.insert_speed_mm_s,
+            self.charge_rate_pct_s,
+            self.hover_m,
+        ]
+    }
+
+    /// Set a setting by name, clamped to its range; returns the value set, or None for an unknown name.
+    pub fn set(&mut self, name: &str, value: f64) -> Option<f64> {
+        let spec = PARAM_SPECS.iter().find(|p| p.name == name)?;
+        if !value.is_finite() {
+            return None;
+        }
+        let v = value.clamp(spec.min, spec.max);
+        let slot = match name {
+            "speed_scale" => &mut self.speed_scale,
+            "tip_gain_per_s" => &mut self.tip_gain_per_s,
+            "grip_force_n" => &mut self.grip_force_n,
+            "press_depth_mm" => &mut self.press_depth_mm,
+            "insert_speed_mm_s" => &mut self.insert_speed_mm_s,
+            "charge_rate_pct_s" => &mut self.charge_rate_pct_s,
+            _ => &mut self.hover_m,
+        };
+        *slot = v;
+        Some(v)
+    }
+}
+
 impl Default for Params {
     fn default() -> Params {
         Params {
@@ -67,6 +164,34 @@ pub enum Fault {
     LatchStuck,
     /// Arm A's grasp of the drone slips: the weld lets go and the pads lose most of their friction.
     GripSlipA,
+}
+
+impl Fault {
+    pub const ALL: [Fault; 3] = [Fault::StuckJointB, Fault::LatchStuck, Fault::GripSlipA];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Fault::StuckJointB => "stuck_joint_b",
+            Fault::LatchStuck => "latch_stuck",
+            Fault::GripSlipA => "grip_slip_a",
+        }
+    }
+
+    pub fn describe(self) -> &'static str {
+        match self {
+            Fault::StuckJointB => "arm B's elbow joint seizes, so its tool falls behind its path",
+            Fault::LatchStuck => {
+                "the battery latch ignores its button, so the battery cannot be freed"
+            }
+            Fault::GripSlipA => {
+                "arm A's finger pads lose their grip, so the drone slips out of its hand"
+            }
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Fault> {
+        Fault::ALL.into_iter().find(|f| f.name() == name)
+    }
 }
 
 /// Something held by a gripper.
@@ -250,6 +375,18 @@ pub struct Limits {
     pub tracking_m: f64,
     pub button_n: f64,
     pub drone_contact_n: f64,
+    pub release_gap_m: f64,
+    pub lift_m: f64,
+}
+
+/// A check judged while the cell runs: its value so far and whether it holds.
+#[derive(Clone, Debug)]
+pub struct Check {
+    pub name: &'static str,
+    pub unit: &'static str,
+    pub limit: f64,
+    pub value: f64,
+    pub ok: bool,
 }
 
 /// The whole cell and its sequence.
@@ -278,6 +415,10 @@ pub struct Swap {
     /// Control periods run.
     pub n: u64,
     pub notes: Vec<Note>,
+    /// Checks already reported as failing.
+    failed: Vec<&'static str>,
+    /// Each button is pushed in (for its event).
+    pressed: [bool; 2],
 }
 
 fn tuning(p: &Params) -> Tuning {
@@ -355,6 +496,8 @@ impl Swap {
             t: 0.0,
             n: 0,
             notes: Vec::new(),
+            failed: Vec::new(),
+            pressed: [false; 2],
         };
         swap.sequence_events(events)?;
         Ok(swap)
@@ -390,6 +533,15 @@ impl Swap {
         if on {
             self.faults.push(fault);
         }
+        let (state, level) = if on {
+            ("on", Level::Warn)
+        } else {
+            ("off", Level::Info)
+        };
+        self.note(
+            format!("fault {} {state}: {}", fault.name(), fault.describe()),
+            level,
+        );
         match fault {
             Fault::StuckJointB => self.world.set_joint_locked(B, 2, on),
             Fault::LatchStuck => self.latch.iter_mut().for_each(|l| l.stuck = on),
@@ -533,7 +685,9 @@ impl Swap {
                         Object::Battery(k) => (self.world.grasp_b[k], self.world.battery[k]),
                     };
                     let tool = self.world.tool(arm);
-                    self.world.weld(eq, tool, b2);
+                    if !(arm == A && self.faults.contains(&Fault::GripSlipA)) {
+                        self.world.weld(eq, tool, b2);
+                    }
                     if o == Object::Drone {
                         self.drone_state = DroneState::Held;
                     }
@@ -727,11 +881,18 @@ impl Swap {
                 }
                 None => {}
             }
+            let travel = self.world.button_travel(k);
+            if !self.pressed[k] && travel > 0.001 {
+                self.pressed[k] = true;
+                self.note(format!("battery {} button pushed in", k + 1), Level::Info);
+            } else if travel < 0.0003 {
+                self.pressed[k] = false;
+            }
             if self.in_slot(k) {
                 self.soc[k] = (self.soc[k] + self.params.charge_rate_pct_s * PERIOD).min(100.0);
             }
         }
-        if self.drone_state == DroneState::Held && !self.world.active(self.world.grasp_a) {
+        if self.drone_state == DroneState::Held && self.slipped() {
             self.drone_state = DroneState::Dropped;
         }
         if self.drone_state != DroneState::Released && self.world.drone_velocity().z < -0.5 {
@@ -753,6 +914,71 @@ impl Swap {
         }
     }
 
+    /// The drone has moved more than 10 mm from where arm A's hand holds it.
+    fn slipped(&self) -> bool {
+        match self.held[A] {
+            Some((Object::Drone, tcp_in_drone)) => {
+                let at = self.arms[A].kin.tcp(&self.world.q(A)) * tcp_in_drone.inverse();
+                let drone = self.world.body(self.world.drone).translation.vector;
+                (at.translation.vector - drone).norm() > 0.01
+            }
+            _ => false,
+        }
+    }
+
+    /// The battery arm B works on: the depleted one until it is in the rack, then the charged one.
+    pub fn work_battery(&self) -> usize {
+        usize::from(self.seq.step > 3)
+    }
+
+    /// The checks that can be judged while running, with their values so far.
+    pub fn checks(&self) -> Vec<Check> {
+        let (m, l) = (&self.metrics, &self.limits);
+        let at_most = |name, unit, limit, value| Check {
+            name,
+            unit,
+            limit,
+            value,
+            ok: value <= limit,
+        };
+        let lift_ok = self.seq.phase != Phase::Done || m.lift_m >= l.lift_m;
+        vec![
+            at_most(
+                "peak_button_force_n",
+                "N",
+                l.button_n,
+                m.peak_button_n[0].max(m.peak_button_n[1]),
+            ),
+            at_most(
+                "peak_drone_contact_n",
+                "N",
+                l.drone_contact_n,
+                m.peak_drone_contact_n,
+            ),
+            at_most(
+                "max_tracking_error_mm",
+                "mm",
+                l.tracking_m * 1000.0,
+                m.max_tracking_m[0].max(m.max_tracking_m[1]) * 1000.0,
+            ),
+            at_most("arm_contacts", "contacts", 0.0, m.arm_contacts as f64),
+            at_most("drone_drops", "drops", 0.0, m.drops as f64),
+            at_most(
+                "release_gap_mm",
+                "mm",
+                l.release_gap_m * 1000.0,
+                m.release_gap_m.map_or(0.0, |g| g.abs() * 1000.0),
+            ),
+            Check {
+                name: "lift_m",
+                unit: "m",
+                limit: l.lift_m,
+                value: m.lift_m,
+                ok: lift_ok,
+            },
+        ]
+    }
+
     fn in_slot(&mut self, k: usize) -> bool {
         let held = self.world.active(self.world.grasp_b[k]);
         let at = self.world.body(self.world.battery[k]).translation.vector;
@@ -767,6 +993,18 @@ impl Swap {
         let l = self.limits;
         if self.drone_state == DroneState::Dropped && m.drops == 0 {
             self.metrics.drops = 1;
+        }
+        for c in self.checks() {
+            if !c.ok && !self.failed.contains(&c.name) {
+                self.failed.push(c.name);
+                let text = format!(
+                    "check {} failed: {:.1} {} against a limit of {} {}",
+                    c.name, c.value, c.unit, c.limit, c.unit
+                );
+                self.note(text, Level::Error);
+            }
+        }
+        if self.drone_state == DroneState::Dropped {
             self.stop("the drone was dropped before the pad".into());
         }
         for arm in [A, B] {

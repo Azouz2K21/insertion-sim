@@ -2,12 +2,16 @@
 
 use crate::cell::{arm_name, Level, Limits, Note, Params, Swap, DT, PERIOD};
 use crate::log::{num, nums, object, text, Log};
+use crate::stream;
 use crate::world::{A, B};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Log a state record every this many control periods (20 ms).
 pub const STATE_EVERY: u64 = 10;
+/// Sim time between state lines of the JSON-lines log, ms.
+const JSONL_EVERY_MS: u64 = 33;
 /// Sim time the run goes on after the sequence ends, s.
 const TAIL_S: f64 = 1.0;
 /// Longest run, s.
@@ -36,6 +40,8 @@ pub fn limits(models: &Path) -> Result<Limits, String> {
         tracking_m: get("max_tracking_error_mm")? / 1000.0,
         button_n: get("peak_button_force_n")?,
         drone_contact_n: get("peak_drone_contact_n")?,
+        release_gap_m: get("release_gap_mm")? / 1000.0,
+        lift_m: get("lift_m")?,
     })
 }
 
@@ -95,11 +101,56 @@ pub struct Outcome {
     pub passed_sequence: bool,
 }
 
-/// Run the sequence with this seed and these settings; writes `out/run.mcap` and `out/summary.json`.
-pub fn run(models: &Path, seed: u64, params: Params, out: &Path) -> Result<Outcome, String> {
+/// JSON-lines log of the live protocol, written as the run goes.
+struct Lines {
+    file: std::io::BufWriter<std::fs::File>,
+    path: PathBuf,
+    last: Option<u64>,
+}
+
+impl Lines {
+    fn create(path: &Path) -> Result<Lines, String> {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Lines {
+            file: std::io::BufWriter::new(file),
+            path: path.to_path_buf(),
+            last: None,
+        })
+    }
+
+    fn line(&mut self, text: &str) -> Result<(), String> {
+        writeln!(self.file, "{text}").map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+
+    /// A state line when the sim clock enters a new 33 ms slot.
+    fn state(&mut self, s: &Swap) -> Result<(), String> {
+        let slot = s.n * (PERIOD * 1000.0).round() as u64 / JSONL_EVERY_MS;
+        if self.last != Some(slot) {
+            self.last = Some(slot);
+            self.line(&stream::state(s))?;
+        }
+        Ok(())
+    }
+}
+
+/// Run the sequence with this seed and these settings; writes `out/run.mcap`, `out/summary.json` and, if asked, a JSON-lines log.
+pub fn run(
+    models: &Path,
+    seed: u64,
+    params: Params,
+    out: &Path,
+    jsonl: Option<&Path>,
+) -> Result<Outcome, String> {
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut swap = Swap::new(models, seed, params.clone(), limits(models)?)?;
     let mut log = Log::create(&out.join("run.mcap"))?;
+    let mut lines = jsonl.map(Lines::create).transpose()?;
+    if let Some(l) = &mut lines {
+        l.line(&stream::hello(&swap))?;
+    }
     let info = object(&[
         ("model", text("models/swap_cell.xml")),
         ("seed", seed.to_string()),
@@ -126,6 +177,12 @@ pub fn run(models: &Path, seed: u64, params: Params, out: &Path) -> Result<Outco
     loop {
         for n in std::mem::take(&mut swap.notes) {
             log.write(2, (n.t * 1e9).round() as u64, &note_json(&n))?;
+            if let Some(l) = &mut lines {
+                l.line(&stream::event(&n))?;
+            }
+        }
+        if let Some(l) = &mut lines {
+            l.state(&swap)?;
         }
         if swap.n % STATE_EVERY == 0 {
             let state = state_json(&mut swap);
@@ -141,6 +198,11 @@ pub fn run(models: &Path, seed: u64, params: Params, out: &Path) -> Result<Outco
     }
     let wall_s = wall.elapsed().as_secs_f64();
     let hash = log.finish()?;
+    if let Some(mut l) = lines {
+        l.file
+            .flush()
+            .map_err(|e| format!("{}: {e}", l.path.display()))?;
+    }
     let summary = summary_json(&mut swap, seed, &hash, wall_s);
     std::fs::write(out.join("summary.json"), &summary).map_err(|e| format!("summary.json: {e}"))?;
     Ok(Outcome {

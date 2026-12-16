@@ -1,9 +1,10 @@
-//! `swap --seed <n> --out <folder>`: run the two-arm battery swap once, write `run.mcap` and `summary.json`.
+//! `swap --seed <n> --out <folder>`: run the two-arm battery swap once, write `run.mcap` and `summary.json`; `swap --live` runs it paced to the wall clock.
 
 use clap::Parser;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use swap::cell::Params;
+use swap::live::live;
 use swap::run::{default_models, run};
 
 /// Two-arm drone battery swap in MuJoCo, deterministic and faster than real time.
@@ -18,11 +19,30 @@ struct Args {
     /// Folder with swap_cell.xml, robot.toml and swap_checks.toml.
     #[arg(long, default_value_os_t = default_models())]
     models: PathBuf,
+    /// Also write the live protocol's JSON lines (hello, state every 33 ms of sim time, events) here.
+    #[arg(long)]
+    log_jsonl: Option<PathBuf>,
+    /// Run paced to the wall clock: JSON lines on stdout, commands on stdin.
+    #[arg(long)]
+    live: bool,
+    /// Sim seconds per wall second in --live (0.1 to 10).
+    #[arg(long, default_value_t = 1.0)]
+    speed: f64,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    match run(&args.models, args.seed, Params::default(), &args.out) {
+    if args.live {
+        return match live(&args.models, args.seed, args.speed) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("swap: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let jsonl = args.log_jsonl.as_deref();
+    match run(&args.models, args.seed, Params::default(), &args.out, jsonl) {
         Ok(o) => {
             print!("{}", o.summary);
             if o.passed_sequence {
