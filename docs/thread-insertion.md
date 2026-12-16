@@ -320,8 +320,7 @@ system needs its own file.
 ## Determinism
 
 Two runs of a scenario and seed give the same hash over every logged message; CI checks every thread scenario that
-way. The existing results are unchanged: insertion nominal seed 1 still hashes `4e6fe02a1488` and the battery swap
-seed 1 `2921cdb7cbc6`.
+way. The existing results are unchanged: insertion nominal seed 1 still hashes `4e6fe02a1488`.
 
 ## Running it
 

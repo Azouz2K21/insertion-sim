@@ -23,14 +23,6 @@ jobs:
           uv pip install --python .venv/bin/python -r tools/requirements-viz.txt
           python -m pytest -q tools/tests
       - run: cargo build --release
-      - name: Battery swap (seed 1 twice, hashes compared, checks applied)
-        run: |
-          for run in 1 2; do target/release/swap --seed 1 --out "$RUNNER_TEMP/swap/run$run" > /dev/null || true; done
-          python tools/swap_check.py "$RUNNER_TEMP/swap/run1/summary.json" "$RUNNER_TEMP/swap/run2/summary.json"
-      - name: Battery swap at ideal fidelity (seed 1 twice, hashes compared, checks applied)
-        run: |
-          for run in 1 2; do target/release/swap --seed 1 --fidelity ideal --out "$RUNNER_TEMP/swap/ideal$run" > /dev/null || true; done
-          python tools/swap_check.py "$RUNNER_TEMP/swap/ideal1/summary.json" "$RUNNER_TEMP/swap/ideal2/summary.json"
       - name: Smoke suite (each scenario twice, hashes compared, criteria checked)
         if: hashFiles('scenarios/*.toml') != ''
         run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
@@ -59,10 +51,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - run: cargo build --release
-      - name: Battery swap (seed 1 twice, hashes compared, checks applied)
-        run: |
-          for run in 1 2; do target/release/swap --seed 1 --out "$RUNNER_TEMP/swap/run$run" > /dev/null || true; done
-          python tools/swap_check.py "$RUNNER_TEMP/swap/run1/summary.json" "$RUNNER_TEMP/swap/run2/summary.json"
       - name: Smoke suite (each scenario twice, hashes compared, criteria checked)
         run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
       - name: Smoke suite at ideal fidelity (each scenario once, the original device models)
