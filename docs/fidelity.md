@@ -28,8 +28,8 @@ Ideal runs were compared with runs of the commit before the switch (main at 5ed7
 |---|---|
 | Insertion nominal seed 1 | `4e6fe02a1488` on both |
 | Swap seed 1 | `2921cdb7cbc6` on both |
-| All 10 insertion scenarios, seeds 1 to 5 | 50 of 50 |
-| fault_stuck_joint, fault_torque_limit, fault_ft_bias, jam_debris, seeds 1 to 200 (after the controller changes below) | 800 of 800 |
+| All 10 insertion scenarios, 200 seeds each (final build) | 2000 of 2000 |
+| Swap seeds 1 to 20 (final build) | 20 of 20 |
 
 ## What is modelled at high fidelity
 
@@ -140,7 +140,72 @@ The closed-loop speed response peaks at 4.7 to 6.5 dB: 5.7 dB at 10 Hz for the s
 
 The right-hand gravity plot shows the shoulder moving up and down slowly under its 91 N m load. The current-based estimate reads 20 N m above the true gear torque while lifting and 20 N m below while lowering: the friction band.
 
-IDEAL_VS_HIGH
+## High against ideal
+
+Same seeds, same scenarios, final build (`out/sweepi2` and `out/sweep5`, 200 seeds of each insertion scenario; swap seeds 1 to 20).
+
+| Nominal, seed 1 | Ideal | High | Limit |
+|---|---|---|---|
+| Peak push, N | 36.7 | 36.1 | 136.0 |
+| Insertion time, s | 4.664 | 4.640 | 7.5 |
+| Final position error, mm | 0.097 | 0.114 | 0.5 |
+| Tracking RMS, mm | 0.163 | 0.175 | 1.0 |
+| Tracking max, mm | 0.449 | 0.434 | 2.0 |
+| Seated pull, N | 6.63 | 4.72 | 15.0 |
+| Final side load, N | 6.97 | 1.14 | 40.0 |
+| Misalignment, deg | 0.003 | 0.009 | 1.0 |
+| Hash | `4e6fe02a1488` | `7171a0272849` | |
+
+| Scenario | Ideal passed | High passed |
+|---|---|---|
+| fault_encoder_dropout | 200/200 | 200/200 |
+| fault_ft_bias | 200/200 | 200/200 |
+| fault_latency_spike | 200/200 | 200/200 |
+| fault_message_loss | 200/200 | 200/200 |
+| fault_stuck_joint | 200/200 | 200/200 |
+| fault_torque_limit | 200/200 | 200/200 |
+| jam_debris | 200/200 | 200/200 |
+| nominal | 200/200 | 200/200 |
+| rail_jam | 200/200 | 200/200 |
+| seated_pull | 200/200 | 200/200 |
+| all | 2000/2000 | 2000/2000 |
+
+| Over 200 seeds, median / p95 / max | nominal ideal | nominal high | rail_jam ideal | rail_jam high |
+|---|---|---|---|---|
+| Peak push, N | 41.0 / 49.9 / 54.9 | 38.4 / 43.0 / 45.3 | 53.4 / 55.2 / 56.2 | 40.1 / 42.9 / 46.3 |
+| Insertion time, s | 4.674 / 4.736 / 4.764 | 4.634 / 4.682 / 4.704 | 4.648 / 4.666 / 4.680 | 4.622 / 4.644 / 4.670 |
+| Final position error, mm | 0.110 / 0.285 / 0.427 | 0.122 / 0.310 / 0.482 | 0.119 / 0.180 / 0.247 | 0.133 / 0.244 / 0.488 |
+| Tracking RMS, mm | 0.171 / 0.193 / 0.209 | 0.191 / 0.220 / 0.236 | 0.176 / 0.197 / 0.212 | 0.194 / 0.216 / 0.233 |
+| Tracking max, mm | 0.539 / 0.779 / 0.867 | 0.668 / 0.868 / 0.967 | 0.683 / 0.814 / 0.972 | 0.759 / 0.914 / 1.071 |
+| Seated pull, N | 4.06 / 7.89 / 9.87 | 4.78 / 7.67 / 10.84 | 4.34 / 8.03 / 14.32 | 4.57 / 7.59 / 9.02 |
+| Final side load, N | 5.75 / 12.15 / 19.56 | 3.35 / 7.83 / 10.09 | 11.95 / 17.78 / 20.73 | 2.95 / 8.58 / 10.61 |
+| Misalignment, deg | 0.007 / 0.018 / 0.023 | 0.009 / 0.024 / 0.033 | 0.008 / 0.018 / 0.023 | 0.010 / 0.022 / 0.027 |
+
+The swap's high column also runs the high swap cell (friction grasps, the latch's tooth, contact charging), so its differences are not the drives' alone.
+
+| Swap, seeds 1 to 20 | Ideal | High | Limit |
+|---|---|---|---|
+| Runs | 20 | 20 | |
+| Completed all 8 steps | 20/20 | 20/20 | |
+| Tracking max, mm | 0.534 to 0.541 | 1.196 to 1.216 | 10 |
+| Peak button force, N | 24.5 to 24.5 | 17.0 to 19.4 | 30 |
+| Peak drone contact, N | 54.7 | 51.0 to 57.9 | 120 |
+| Release gap, mm | 0.46 | 0.41 | 5 |
+| Depleted battery off its slot, mm | 0.29 | 1.04 | 3 |
+| Following error max, mrad | 2.49 to 2.52 | 1.93 to 1.95 | 10 |
+| Peak wrist force (high only), N | | 49.9 to 50.4 | |
+| Physics step, ms | 0.5 | 0.25 | |
+| Seed 1 hash | `2921cdb7cbc6` | `4c0d57c2c84e` | |
+
+Speed, one run at a time on the development PC (Windows, release build):
+
+| Run | Ideal | High |
+|---|---|---|
+| Insertion nominal, seeds 1 to 3 | 10.1 to 10.6 times real time | 8.3 to 8.5 times |
+| Swap seed 1 | 19 times (5.6 s for 107 s of sim time) | 3.9 times (27 s for 105 s) |
+| Swap seed 1, high at a 0.5 ms step | | 7.1 times (15 s) |
+
+The insertion is limited by the lockstep exchange, so its high model costs about 20 %. The swap runs in one process, so it pays the full cost: half the step doubles the physics, and the friction grasps and the drives add the rest. At 0.5 ms the swap's seed 1 also completes (drone contact 58.2 N, button 17.5 N), but the 0.25 ms step is the one the 20-seed check uses.
 
 ## Found by higher fidelity
 
@@ -168,7 +233,7 @@ Each item below was found by running the scenarios at high fidelity. Before and 
 ### 4. Physics step too coarse for the seated pull
 - Symptom: at 0.5 ms, seated pull reached 13.8 to 16.3 N over 10 seeds of nominal and the regressions (limit 15 N), against 6.6 N in the ideal model. [fidelity-checks.md](fidelity-checks.md) found the same quantity 82 % high at 0.5 ms with the ideal model.
 - Fix: a 0.25 ms physics step at high fidelity.
-- After: 200 seeds: seated pull SEATED_AFTER. Cost: the insertion's real-time factor is 6 to 7 (ideal 8 to 9), because the lockstep exchange dominates. The swap runs about 3 times slower than ideal (SWAP_RTF).
+- After: 200 seeds each of nominal, rail_jam and seated_pull: seated pull 4.8 N median and 10.8 N worst (ideal: 4.1 N and 14.3 N). Cost: the insertion runs 8.3 times real time against 10.3 at ideal fidelity, because the lockstep exchange dominates. The swap runs at 3.9 times real time against 7.1 at 0.5 ms (ideal 19); see the speed table above.
 
 ### 5. The tool's inertia read as contact during the approach (robot software)
 - Symptom: seed 64 of every scenario stopped with `ft_bias` at 0.92 s, in free space at the end of the approach.
@@ -194,9 +259,14 @@ Each item below was found by running the scenarios at high fidelity. Before and 
 - Fix, all in the drive model:
   - the brake holds the motor only, and the link hangs on the gear spring;
   - friction smoothing 0.005 rad/s (was 0.002), gear damping doubled (still 2 to 7 % of critical);
-  - the velocity loop's integral gain and the position gain halved: the resonant peak is now 3.7 to 5.1 dB, the step overshoot 27 to 48 % (was 41 to 66 %), and the speed bandwidth is unchanged.
-- After: S4_AFTER
+  - the velocity loop's integral gain and the position gain halved, and its proportional gain raised by a quarter: the resonant peak is now 4.7 to 5.7 dB (wrist 1 6.5 dB), the step overshoot 45 to 51 % on the five large joints (was 56 to 63 %), and the speed bandwidth is the same or higher.
+- After: 2000 of 2000 runs pass (out/sweep5).
+  - Nominal over 200 seeds: Align 0.40 s median, 0.66 s p90, 1.15 s worst; Insert begins by 2.42 s at the latest. Final position error 0.31 mm p95 and 0.48 mm worst (was 0.33 and 0.58). The seated tool's 3 to 8 Hz following error is 0.050 mm RMS (was 0.077; ideal 0.030).
+  - fault_encoder_dropout: the braked arm ends with 3.5 N of axial force at most (was 7.0).
+  - The fault scenarios all hit Insert, as their timing assumes.
 - Honest caveats:
   - The friction smoothing, the gear damping and the gains were all changed after these failures were seen. The smoothing and the damping are assumptions with no source; the values are within the stated ranges, but the margins depend on them. Over 200 nominal seeds, three or four times the gear damping without the gain change left 3 failures, and 0.7 times the proportional gain with a quarter of the integral gain gave a final position error of up to 0.53 mm.
+  - The proportional gain was raised after a full sweep with only the halved gains passed 1999 of 2000: rail_jam seed 133 ended with a 0.507 mm final position error. Three variants were then run on nominal and rail_jam (400 runs each); only the quarter more proportional gain passed all of them, and it then passed the full sweep.
+  - The final position error has little margin at high fidelity: 0.488 mm worst over 600 runs of nominal, rail_jam and seated_pull, against the 0.5 mm limit (ideal: 0.43 mm worst). The limit was not changed.
   - The brake engages at once. With an assumed 20 ms engagement delay (tested before the gain change) the unpowered arm drops about 1 mm before the brake holds, and fault_encoder_dropout passes only 111 of 200 runs: the plug lands on the rails and presses on them. This concerns the robot's stop (drives off at once on an encoder fault); the delay is a parameter, `brake_delay_s`, left at 0 by default.
 

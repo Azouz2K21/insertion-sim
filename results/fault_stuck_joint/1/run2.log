@@ -1,3 +1,3 @@
-sim: listening on 127.0.0.1:8301
+sim: listening on 127.0.0.1:8311
 robot: SafeStop stuck_joint
-{"cycles": 2189, "sim_time_s": 4.378, "wall_time_s": 0.243, "real_time_factor": 18.03, "physics_steps_per_s": 36062}
+{"cycles": 2515, "sim_time_s": 5.030, "wall_time_s": 0.400, "real_time_factor": 12.58, "physics_steps_per_s": 50315}
