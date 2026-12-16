@@ -114,9 +114,9 @@ fn apply(s: &mut Swap, cmd: Command, speed: &mut f64, paused: &mut bool) -> bool
 }
 
 /// Run the cell live until stdout closes.
-pub fn live(models: &Path, seed: u64, speed: f64) -> Result<(), String> {
+pub fn live(models: &Path, seed: u64, speed: f64, params: Params) -> Result<(), String> {
     let limits = limits(models)?;
-    let mut s = Swap::new(models, seed, Params::default(), limits)?;
+    let mut s = Swap::new(models, seed, params, limits)?;
     let (tx, rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {

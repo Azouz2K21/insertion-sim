@@ -5,7 +5,9 @@ use controller::config::{ArmConfig, ToolConfig};
 use controller::kinematics::Arm;
 use nalgebra::{Isometry3, Matrix6, Vector6};
 use serde::Deserialize;
-use sim::devices::Drive;
+use sim::devices::{ActuatorsConfig, Encoder, Fidelity, FidelityConfig, ForceTorque, JointDrive};
+use sim::rng::{SeededRng, Stream};
+use std::f64::consts::TAU;
 
 pub const JOINTS: usize = 6;
 /// Gripper TCP between the finger pads, along the flange axis, m.
@@ -13,11 +15,14 @@ pub const TCP_M: f64 = 0.105;
 /// Finger opening when open (each finger's pad face from the centre line), m.
 pub const OPEN_M: f64 = 0.045;
 
-/// The parts of `models/robot.toml` the swap arms use: the UR10e DH table, limits and drive gains.
+/// The parts of `models/robot.toml` the swap arms use: the UR10e DH table, limits, drives and sensors.
 #[derive(Debug, Deserialize)]
 pub struct RobotToml {
     pub arm: ArmToml,
     pub drives: sim::hardware::DrivesConfig,
+    pub encoders: sim::hardware::EncodersConfig,
+    pub fidelity: FidelityConfig,
+    pub actuators: ActuatorsConfig,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -143,10 +148,79 @@ pub struct Tuning {
     pub accel_rad_s2: f64,
 }
 
+/// Joint encoders, wrist force/torque sensor and command timing of one arm; at ideal fidelity, true states.
+pub struct Sensors {
+    fidelity: Fidelity,
+    timing: FidelityConfig,
+    encoders: Vec<Encoder>,
+    counts_per_rad: f64,
+    ft: ForceTorque,
+    rng: SeededRng,
+    /// Physics steps of this period before the new command applies.
+    delay: usize,
+    /// Last wrist reading: force (N) then torque (N m) in the tool frame.
+    pub wrench: [f64; 6],
+    /// Largest wrist force read so far, N.
+    pub peak_force_n: f64,
+}
+
+impl Sensors {
+    /// Sensors of arm `arm` (0 or 1) for this run seed.
+    pub fn new(robot: &RobotToml, fidelity: Fidelity, seed: u64, arm: usize) -> Sensors {
+        let f = &robot.fidelity;
+        let cpr = robot.encoders.counts_per_rev;
+        let period_ns = (crate::cell::PERIOD * 1e9).round() as u64;
+        Sensors {
+            fidelity,
+            timing: f.clone(),
+            encoders: (0..JOINTS)
+                .map(|_| Encoder::new(cpr, f.swap_encoder_noise_counts))
+                .collect(),
+            counts_per_rad: cpr as f64 / TAU,
+            ft: ForceTorque::new(
+                f.swap_ft_noise_n,
+                u64::from(f.swap_ft_latency_periods) * period_ns,
+            ),
+            rng: SeededRng::new(seed, [Stream::ArmA, Stream::ArmB][arm]),
+            delay: 0,
+            wrench: [0.0; 6],
+            peak_force_n: 0.0,
+        }
+    }
+
+    /// True when the arm is read through sensor models.
+    pub fn modelled(&self) -> bool {
+        self.fidelity == Fidelity::High
+    }
+
+    /// Joint angles as the controller reads them.
+    pub fn joints(&mut self, q: &[f64; JOINTS]) -> [f64; JOINTS] {
+        if !self.modelled() {
+            return *q;
+        }
+        std::array::from_fn(|j| {
+            let c = self.encoders[j].read(q[j], false, &mut self.rng).counts;
+            c as f64 / self.counts_per_rad
+        })
+    }
+
+    /// Sample the true wrist wrench at `now_ns` and read the sensor's output.
+    pub fn sense_wrench(&mut self, now_ns: u64, wrench: [f64; 6]) {
+        self.ft.sample(now_ns, wrench, [0.0; 3], &mut self.rng);
+        let r = self.ft.reading(now_ns, 0);
+        self.wrench = std::array::from_fn(|k| if k < 3 { r.force[k] } else { r.torque[k - 3] });
+        let f = r.force.iter().map(|v| v * v).sum::<f64>().sqrt();
+        self.peak_force_n = self.peak_force_n.max(f);
+    }
+}
+
 /// Motion and drives of one arm: tracks a straight-line move with resolved-rate control.
 pub struct ArmCtl {
     pub kin: Kinematics,
-    drives: Vec<Drive>,
+    drives: Vec<JointDrive>,
+    pub sensors: Sensors,
+    /// Velocity the drives run on until this period's command applies.
+    applied: [f64; JOINTS],
     rated: [f64; JOINTS],
     motion: Option<Move>,
     /// Reference TCP pose now.
@@ -162,30 +236,41 @@ impl ArmCtl {
     /// Arm at rest at `q`, drives preset to the torques that hold it there.
     pub fn new(
         kin: Kinematics,
-        drives: &sim::hardware::DrivesConfig,
+        robot: &RobotToml,
         q: &[f64; JOINTS],
         holding: [f64; JOINTS],
         tuning: Tuning,
+        sensors: Sensors,
     ) -> ArmCtl {
+        let fidelity = sensors.fidelity;
         ArmCtl {
             reference: kin.tcp(q),
             kin,
             drives: (0..JOINTS)
                 .map(|j| {
-                    Drive::new(
-                        drives.velocity_kp[j],
-                        drives.velocity_ki[j],
-                        drives.rated_torque_nm[j],
+                    JointDrive::new(
+                        fidelity,
+                        j,
+                        &robot.drives,
+                        &robot.actuators,
+                        q[j],
                         holding[j],
                     )
                 })
                 .collect(),
-            rated: drives.rated_torque_nm,
+            sensors,
+            applied: [0.0; JOINTS],
+            rated: robot.drives.rated_torque_nm,
             motion: None,
             command: [0.0; JOINTS],
             torque: [0.0; JOINTS],
             tuning,
         }
+    }
+
+    /// Damping each free joint must carry in MuJoCo (the gear's), N m s/rad.
+    pub fn link_damping(&self) -> [f64; JOINTS] {
+        std::array::from_fn(|j| self.drives[j].link_damping())
     }
 
     /// Rated torque of each joint, N m.
@@ -233,15 +318,31 @@ impl ArmCtl {
         for (c, w) in self.command.iter_mut().zip(wanted) {
             *c += (w - *c).clamp(-step, step);
         }
+        let s = &mut self.sensors;
+        s.delay = s.timing.draw_delay(s.fidelity, &mut s.rng);
     }
 
-    /// Drive torques for one physics step, N m.
-    pub fn torques(&mut self, qd: &[f64; JOINTS], dt: f64) -> [f64; JOINTS] {
+    /// Torques on the links for physics step `step` of the period from their true state, N m.
+    pub fn torques(
+        &mut self,
+        step: usize,
+        q: &[f64; JOINTS],
+        qd: &[f64; JOINTS],
+        dt: f64,
+    ) -> [f64; JOINTS] {
+        if step == self.sensors.delay {
+            self.applied = self.command;
+        }
+        let mut link = [0.0; JOINTS];
         for j in 0..JOINTS {
             self.drives[j].start_period(true);
-            self.torque[j] = self.drives[j].update(self.command[j], qd[j], dt, None);
+            let rng = &mut self.sensors.rng;
+            link[j] = self.drives[j].torque(self.applied[j], q[j], qd[j], dt, None, rng);
+            self.torque[j] = self.drives[j]
+                .actuator()
+                .map_or(link[j], |a| a.torque_estimate());
         }
-        self.torque
+        link
     }
 
     /// Distance from the TCP to its reference, m.

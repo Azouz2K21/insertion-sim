@@ -28,12 +28,19 @@ struct Args {
     /// Sim seconds per wall second in --live (0.1 to 10).
     #[arg(long, default_value_t = 1.0)]
     speed: f64,
+    /// Device model fidelity, ideal or high (default: models/robot.toml).
+    #[arg(long)]
+    fidelity: Option<sim::devices::Fidelity>,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
+    let params = Params {
+        fidelity: args.fidelity,
+        ..Params::default()
+    };
     if args.live {
-        return match live(&args.models, args.seed, args.speed) {
+        return match live(&args.models, args.seed, args.speed, params) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("swap: {e}");
@@ -42,7 +49,7 @@ fn main() -> ExitCode {
         };
     }
     let jsonl = args.log_jsonl.as_deref();
-    match run(&args.models, args.seed, Params::default(), &args.out, jsonl) {
+    match run(&args.models, args.seed, params, &args.out, jsonl) {
         Ok(o) => {
             print!("{}", o.summary);
             if o.passed_sequence {

@@ -52,9 +52,9 @@ pub struct Loops {
     pub following_limit_rad: f64,
     /// First-order filter on the encoder difference speed, Hz.
     pub speed_filter_hz: f64,
-    /// Share of the nominal Coulomb and viscous friction added as feedforward from the speed reference.
+    /// Share of the nominal friction added as feedforward from the commanded speed.
     pub friction_feedforward: f64,
-    /// Speed over which the feedforward's Coulomb part changes sign (tanh), rad/s.
+    /// Commanded speed over which the feedforward's Coulomb part changes sign (tanh), rad/s.
     pub feedforward_smoothing_rad_s: f64,
 }
 
@@ -203,6 +203,7 @@ pub struct Actuator {
     current_ref: f64,
     elapsed_s: f64,
     limited: bool,
+    saturated: bool,
     // Outputs of the last physics step.
     gear_nm: f64,
 }
@@ -231,6 +232,7 @@ impl Actuator {
             current_ref: hold / per_amp,
             elapsed_s: control_s,
             limited: false,
+            saturated: false,
             gear_nm: hold,
             p,
         };
@@ -275,15 +277,20 @@ impl Actuator {
             return;
         }
         let l = &self.p.loops;
-        self.q_ref += command * t;
+        // Anti-windup: the position reference holds while the torque is saturated and is kept within the following limit.
+        if !self.saturated {
+            self.q_ref += command * t;
+        }
         let e = (self.q_ref - angle).clamp(-l.following_limit_rad, l.following_limit_rad);
         self.q_ref = angle + e;
         let v_ref = command + l.position_gain_per_s * e;
         let ev = v_ref - self.speed;
+        // Friction feedforward from the commanded speed, its load part from the integral (the held load).
         let f = &self.p.friction;
+        let level = f.coulomb_nm + (1.0 - f.efficiency) * self.integral.abs();
         let ff = l.friction_feedforward
-            * (f.coulomb_nm * (v_ref / l.feedforward_smoothing_rad_s).tanh()
-                + f.viscous_nm_s_rad * v_ref);
+            * (level * (command / l.feedforward_smoothing_rad_s).tanh()
+                + f.viscous_nm_s_rad * command);
         let (lo, hi) = self.p.current_window(self.speed, limit_nm / self.per_amp);
         let (lo, hi) = (lo * self.per_amp, hi * self.per_amp);
         let integral = self.integral + l.velocity_ki * ev * t;
@@ -293,7 +300,8 @@ impl Actuator {
         if torque == wanted || (wanted > hi && ev < 0.0) || (wanted < lo && ev > 0.0) {
             self.integral = integral.clamp(-limit_nm - ff, limit_nm - ff);
         }
-        self.limited |= torque != wanted;
+        self.saturated = torque != wanted;
+        self.limited |= self.saturated;
         self.current_ref = torque / self.per_amp;
     }
 

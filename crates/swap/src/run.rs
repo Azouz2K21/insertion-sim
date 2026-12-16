@@ -78,7 +78,7 @@ pub fn state_json(s: &mut Swap) -> String {
     let travel = [w.button_travel(0) * 1000.0, w.button_travel(1) * 1000.0];
     let err = [A, B].map(|a| s.arms[a].tracking_error(&w.q(a)) * 1000.0);
     let c = &s.contacts;
-    object(&[
+    let mut fields = vec![
         ("t", num(s.t, 3)),
         ("step", s.seq.step.to_string()),
         ("qpos", nums(w.data.qpos(), 5)),
@@ -91,7 +91,15 @@ pub fn state_json(s: &mut Swap) -> String {
         ("drone_n", num(c.drone_max_n, 2)),
         ("grip_n", nums(&c.grip_n, 1)),
         ("err_mm", nums(&err, 3)),
-    ])
+    ];
+    if s.arms[A].sensors.modelled() {
+        let force = [A, B].map(|a| {
+            let w = &s.arms[a].sensors.wrench;
+            (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt()
+        });
+        fields.push(("wrist_force_n", nums(&force, 2)));
+    }
+    object(&fields)
 }
 
 /// What a finished run reports.
@@ -151,7 +159,7 @@ pub fn run(
     if let Some(l) = &mut lines {
         l.line(&stream::hello(&swap))?;
     }
-    let info = object(&[
+    let mut info = vec![
         ("model", text("models/swap_cell.xml")),
         ("seed", seed.to_string()),
         ("physics_dt_s", num(DT, 6)),
@@ -170,8 +178,12 @@ pub fn run(
         ),
         ("mujoco_version", text(&sim::mujoco::version())),
         ("params", params_json(&params)),
-    ]);
-    log.write(0, 0, &info)?;
+    ];
+    // Ideal runs keep the log they wrote before the fidelity switch existed.
+    if swap.arms[A].sensors.modelled() {
+        info.push(("fidelity", text("high")));
+    }
+    log.write(0, 0, &object(&info))?;
     let wall = Instant::now();
     let mut end = None;
     loop {
@@ -249,7 +261,9 @@ fn summary_json(s: &mut Swap, seed: u64, hash: &str, wall_s: f64) -> String {
     let depleted_held = w.active(w.grasp_b[0]);
     let m = &s.metrics;
     let name = |k: usize| format!("battery_{}", k + 1);
-    let metrics = object(&[
+    let wrist = [A, B].map(|a| s.arms[a].sensors.peak_force_n);
+    let high = s.arms[A].sensors.modelled();
+    let mut metrics = vec![
         (
             "peak_button_force_n",
             num(m.peak_button_n[0].max(m.peak_button_n[1]), 2),
@@ -296,10 +310,15 @@ fn summary_json(s: &mut Swap, seed: u64, hash: &str, wall_s: f64) -> String {
             "soc_pct",
             object(&[(&name(0), num(s.soc[0], 1)), (&name(1), num(s.soc[1], 1))]),
         ),
-    ]);
+    ];
+    if high {
+        metrics.push(("peak_wrist_force_n_per_arm", nums(&wrist, 2)));
+    }
+    let metrics = object(&metrics);
     let rtf = s.t / wall_s.max(1e-9);
     object(&[
         ("seed", seed.to_string()),
+        ("fidelity", text(if high { "high" } else { "ideal" })),
         (
             "outcome",
             text(if s.seq.phase == crate::sequencer::Phase::Done {
