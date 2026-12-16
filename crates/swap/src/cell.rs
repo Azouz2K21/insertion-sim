@@ -1074,3 +1074,106 @@ pub fn object_name(o: Object) -> String {
         Object::Battery(k) => format!("battery {}", k + 1),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run::{default_models, limits};
+
+    fn swap() -> Swap {
+        let models = default_models();
+        Swap::new(&models, 1, Params::default(), limits(&models).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn rust_kinematics_match_the_model_tcp_sites() {
+        let mut s = swap();
+        for (arm, site) in [(A, "a_tcp"), (B, "b_tcp")] {
+            let mut q = HOME_SEEDS[arm];
+            for step in 0..3 {
+                q[step] += 0.3;
+                q[step + 3] -= 0.4;
+                s.world.set_arm(arm, &q, OPEN_M);
+                let e = error(&s.world.site(site).unwrap(), &s.arms[arm].kin.tcp(&q));
+                assert!(e.norm() < 1e-6, "{site}: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_station_pose_is_reachable_away_from_singularities() {
+        let s = swap();
+        let w = &s.world;
+        let site = |n: &str| w.site(n).unwrap();
+        let drone = w.body(w.drone);
+        let at = |station: &str, n: &str| site(station) * drone.inverse() * site(n);
+        let battery = w.body(w.battery[0]);
+        let in_slot = site("slot_1") * battery.inverse() * site("bat1_carry");
+        let up = |p: Isometry3<f64>, dz: f64| shifted(&p, Vector3::z() * dz);
+        let a = [
+            site("drone_grip"),
+            at("swap_drone", "drone_grip"),
+            at("pad_drone", "drone_grip"),
+            site("home_a"),
+        ];
+        let b = [
+            at("swap_drone", "bat1_press"),
+            up(at("swap_drone", "bat1_carry"), 0.08),
+            up(in_slot, 0.08),
+            site("bat2_carry"),
+            site("home_b"),
+        ];
+        for (arm, targets) in [(A, a.to_vec()), (B, b.to_vec())] {
+            let kin = &s.arms[arm].kin;
+            for (i, t) in targets.iter().enumerate() {
+                let q = kin.ik(t, HOME_SEEDS[arm]);
+                let q = q.unwrap_or_else(|| panic!("arm {} pose {i} out of reach", arm_name(arm)));
+                let m = kin.manipulability(&q);
+                assert!(
+                    m > 0.02,
+                    "arm {} pose {i}: manipulability {m:.4}",
+                    arm_name(arm)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_plan_has_eight_steps_with_timeouts() {
+        let steps = plan();
+        let names: Vec<&str> = steps.iter().map(|s| s.name).collect();
+        assert_eq!(
+            names,
+            [
+                "pick_drone",
+                "carry_to_swap",
+                "remove_battery",
+                "place_depleted",
+                "take_charged",
+                "insert_battery",
+                "move_to_pad",
+                "takeoff"
+            ]
+        );
+        assert!(steps
+            .iter()
+            .all(|s| s.timeout_s > 0.0 && !s.actions.is_empty()));
+    }
+
+    #[test]
+    fn params_set_by_name_and_clamp() {
+        let mut p = Params::default();
+        assert_eq!(p.set("grip_force_n", 500.0), Some(80.0));
+        assert_eq!(p.set("hover_m", 0.8), Some(0.8));
+        assert_eq!(p.set("nope", 1.0), None);
+        assert_eq!(p.set("hover_m", f64::NAN), None);
+        assert_eq!(p.values()[2], 80.0);
+        for (spec, v) in PARAM_SPECS.iter().zip(Params::default().values()) {
+            assert!(spec.min <= v && v <= spec.max, "{}", spec.name);
+            assert_eq!(Params::default().clone().set(spec.name, v), Some(v));
+        }
+        assert!(Fault::ALL
+            .iter()
+            .all(|f| Fault::from_name(f.name()) == Some(*f)));
+    }
+}
