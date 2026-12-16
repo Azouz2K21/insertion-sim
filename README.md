@@ -158,7 +158,7 @@ The "field log" holds only what a robot records, `/bus/command` and `/bus/sensor
 
 ## Live dashboard
 
-`python tools/live.py` runs the battery-swap cell live and opens a browser screen on it: the MuJoCo 3D view, both arms' joint torques, tip tracking errors, forces, latch button travel and battery charge as scrolling charts against their limits, the checks and the event log. Parameters, faults, pause, sim speed and restart change the run while it plays. `python tools/live.py --mock` runs it on a built-in mock of the protocol. More: [docs/live-dashboard.md](docs/live-dashboard.md).
+`python tools/live.py` runs the battery-swap cell live and opens a browser screen on it: the MuJoCo 3D view, both arms' joint torques, tip tracking errors, forces, latch button travel and battery charge as scrolling charts against their limits, the checks and the event log. Parameters, faults, pause, sim speed and restart change the run while it plays. `python tools/live.py --mock` runs it on a built-in mock of the protocol. `python tools/swap.py` runs the swap twice, checks the two runs are identical, prints the steps and checks and renders a GIF replay (`--offline` shows the saved one in `results/swap/`). More: [docs/live-dashboard.md](docs/live-dashboard.md).
 
 ![Live dashboard: 3D view, telemetry against limits, checks, events and controls](docs/images/live-dashboard.png)
 
