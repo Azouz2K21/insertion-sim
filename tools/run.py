@@ -108,6 +108,7 @@ def run_scenario(scenario: Path, seed: int, args, pool: PortPool) -> dict:
         summary["sim_time_s"] = max(r.log_time for r in records) / 1e9
         summary["real_time_factor"] = summary["sim_time_s"] / summary["wall_time_s"]
         summary["hash"] = dethash.digest_records(records)
+        summary["fidelity"] = "high" if runlog.by_channel(records, "/run")[0].fidelity else "ideal"
         summary.update(check.evaluate(records, spec.get("criteria", {})))
         ok = summary["passed"] and summary["sim_exit"] == 0 and summary["robot_exit"] == 0
         if args.twice:

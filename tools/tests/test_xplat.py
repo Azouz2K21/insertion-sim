@@ -6,11 +6,14 @@ METRICS = {"peak_push_n": 36.9, "insertion_time_s": 4.342, "final_position_error
            "misalignment_deg": 0.004, "tracking_rms_mm": 0.16, "tracking_max_mm": 0.45}
 
 
-def write(out, scenario="nominal", seed=1, hash_="aa", outcome="success", final_state="Done", fault="", **metrics):
+def write(out, scenario="nominal", seed=1, hash_="aa", outcome="success", final_state="Done", fault="", fidelity=None,
+          **metrics):
     folder = out / scenario / str(seed)
     folder.mkdir(parents=True)
     summary = {"scenario": scenario, "seed": seed, "hash": hash_, "hash_repeat": hash_, "outcome": outcome,
                "final_state": final_state, "fault": fault, "metrics": {**METRICS, **metrics}}
+    if fidelity:
+        summary["fidelity"] = fidelity
     (folder / "summary.json").write_text(json.dumps(summary))
 
 
@@ -64,3 +67,13 @@ def test_markdown_table_and_empty_trees(tmp_path):
     text = md.read_text()
     assert "| nominal | 1 | differs | pass |" in text and "Verdict: PASS" in text
     assert xplat.main([str(tmp_path / "x"), str(tmp_path / "y")]) == 1
+
+
+def test_high_fidelity_runs_use_their_own_tolerances(tmp_path):
+    push = 36.9 + 0.5 * xplat.HIGH_TOLERANCES["peak_push_n"]
+    write(tmp_path / "a", fidelity="high")
+    write(tmp_path / "b", fidelity="high", peak_push_n=push)
+    assert xplat.compare(xplat.load(tmp_path / "a"), xplat.load(tmp_path / "b"))["passed"]
+    write(tmp_path / "c")
+    write(tmp_path / "d", peak_push_n=push)
+    assert not xplat.compare(xplat.load(tmp_path / "c"), xplat.load(tmp_path / "d"))["passed"]

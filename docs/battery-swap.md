@@ -6,7 +6,7 @@ Two UR10e arms share one MuJoCo cell (`models/swap_cell.xml`) and swap the batte
 - arm B takes out the depleted battery, puts it on charge and slides in a charged one;
 - the drone then takes off on its own rotor thrust.
 
-It reuses the insertion project's drive model (`crates/sim/src/devices/drive.rs`) and its Jacobian kinematics (`crates/controller/src/kinematics.rs`). Everything runs in one Rust process, `crates/swap`: deterministic, seeded, with a fixed time step and faster than real time.
+It reuses the insertion project's joint drive models (`crates/sim/src/devices/`, at the fidelity chosen in [fidelity.md](fidelity.md)) and its Jacobian kinematics (`crates/controller/src/kinematics.rs`). Everything runs in one Rust process, `crates/swap`: deterministic, seeded, with a fixed time step and faster than real time.
 
 The drone is our own generic design, with no real brand:
 
@@ -98,14 +98,14 @@ Speed: about 107 s of sim time in 5.7 s of wall time, about 19 times faster than
 
 | Part | Simulated | Simplified |
 |---|---|---|
-| Arms | Two UR10e chains from the insertion cell. Each arm has its own base pose. Joint torques come from the insertion project's PI drive model, with its torque limits. TCP motions are minimum-jerk straight lines. Joint velocities come from damped least squares on the reused Jacobian. | No motor or encoder faults from the insertion HAL; the controller runs in-process at 500 Hz, not over the network. |
+| Arms | Two UR10e chains from the insertion cell. Each arm has its own base pose. Joint torques come from the insertion project's drive models: at high fidelity (the default) a motor, current loop and voltage limit behind a flexible gear with friction, with the drive's loops on a motor encoder and a seeded command delay; at ideal fidelity the original PI drive. The controllers read 2^20-count joint encoders with 1 count of noise (true angles at ideal fidelity). Each wrist has a force/torque sensor model (0.5 N noise, one period of latency), logged but not used by the controllers. TCP motions are minimum-jerk straight lines. Joint velocities come from damped least squares on the reused Jacobian. | No motor or encoder faults from the insertion HAL; the controller runs in-process at 500 Hz, not over the network. |
 | Grippers | Two slide fingers per arm. Each finger pushes with the grip force (40 N) and its damping limits the speed. The pads touch the object through real MuJoCo contacts. | Once both pads touch and the fingers have stopped for 40 ms, the object is held by a weld at its current pose. Opening the hand drops the weld. |
 | Battery bay | The battery slides on two rails between the bay walls, up to a stop. All of these are real contacts. | The battery is one rigid box; it has no connector pins. |
 | Latch button | A slide joint with a spring (1000 N/m, 4 mm preload) and 6 mm of travel. The tooth touches the drone's lip and its chamfer; arm B's nub presses the pad. The lip pushing the button down on the way in, and the snap back up, are physics. | The latch itself is a weld between drone and battery. It lets go when the button is pressed past 3 mm. It engages after the button has ridden under the lip, the battery is within 1.5 mm of its seat, and the button is back up within 0.5 mm. |
 | Charge | Each battery has a state of charge (18 % and 100 % at the start). | It is a number: it rises at 1 %/s while the battery rests in a rack slot. That is a 1C charge shown 60 times faster. |
 | Flight | Four rotor forces, plus a yaw torque from rotor drag. They are applied with `xfrc_applied`, so force sensors would see them. They come from a PD position controller with a tilt limit and a 4 by 4 allocation about the drone's centre of mass. Each rotor gives at most 15 N; the drone weighs about 20 N. | No rotor dynamics, airflow or ground effect; thrust follows its command at once. |
 | Collisions | Arm A against arm B, both arms against the stations and the drone, the drone against everything: all real contacts. Contact forces are summed per geom pair. | Rotor discs are visual only. |
-| Randomness | One seed per run: the drone's arrival offset (up to 3 mm in x and y, 1 degree in yaw). | No sensor noise. |
+| Randomness | One seed per run: the drone's arrival offset (up to 3 mm in x and y, 1 degree in yaw). At high fidelity the same seed also drives each arm's encoder noise, force/torque noise and command delay. | No sensor noise at ideal fidelity. |
 
 ## Live mode
 

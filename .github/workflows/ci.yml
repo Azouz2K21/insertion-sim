@@ -30,6 +30,8 @@ jobs:
       - name: Smoke suite (each scenario twice, hashes compared, criteria checked)
         if: hashFiles('scenarios/*.toml') != ''
         run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
+      - name: Smoke suite at ideal fidelity (each scenario once, the original device models)
+        run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --fidelity ideal --jobs 4 --out out/ideal --markdown "$GITHUB_STEP_SUMMARY"
       - name: Report
         if: always() && hashFiles('out/*/*/summary.json') != ''
         run: python tools/report.py out --sweep --every-run
@@ -59,6 +61,8 @@ jobs:
           python tools/swap_check.py "$RUNNER_TEMP/swap/run1/summary.json" "$RUNNER_TEMP/swap/run2/summary.json"
       - name: Smoke suite (each scenario twice, hashes compared, criteria checked)
         run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"
+      - name: Smoke suite at ideal fidelity (each scenario once, the original device models)
+        run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --fidelity ideal --jobs 4 --out out/ideal --markdown "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always() && hashFiles('out/*/*/summary.json') != ''
         with:
@@ -81,3 +85,5 @@ jobs:
           path: windows
       - name: Linux and Windows runs compared on outcome and metrics within tolerance
         run: python3 tools/xplat.py linux windows --markdown "$GITHUB_STEP_SUMMARY"
+      - name: The same at ideal fidelity, with the original tolerances
+        run: python3 tools/xplat.py linux/ideal windows/ideal --markdown "$GITHUB_STEP_SUMMARY"

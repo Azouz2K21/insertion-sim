@@ -1,0 +1,186 @@
+# Fidelity: joint drives, sensors and timing
+
+Both cells can run their arms on one of two device models:
+
+- `ideal`: the original model. A PI velocity loop on the true joint speed sends torque straight to a rigid MuJoCo joint. The swap controllers read true joint states. Runs at this fidelity reproduce the runs from before the switch existed, bit for bit.
+- `high` (the default): every joint is a motor with a current loop and a voltage limit, behind a flexible harmonic drive with friction. The drive closes position and velocity loops on its own motor encoder. Commands reach the drives after a seeded delay. The swap controllers read encoder and wrist force/torque sensor models.
+
+This is a higher-fidelity model with stated assumptions. It has not been validated against hardware. Only the UR10e joint speed limits come from the datasheet; every other number below is an assumption, and the table says why it was picked. The whole-system checks of the physics under both models are in [fidelity-checks.md](fidelity-checks.md).
+
+## The switch
+
+| Where | How |
+|---|---|
+| `models/robot.toml` | `[fidelity] mode = "high"` or `"ideal"`: the default of both cells |
+| A scenario file | `fidelity = "ideal"` at the top level overrides robot.toml for that scenario |
+| Insertion sim, `tools/run.py` | `--fidelity ideal` or `--fidelity high` overrides both |
+| Swap | `swap --fidelity ideal` or `--fidelity high`; `--physics-dt <s>` sets the physics step |
+
+The run log records the mode: `RunInfo.fidelity` in the insertion MCAP (absent, so zero, at ideal fidelity), and `fidelity` in the swap's `summary.json`. At high fidelity the swap also logs `peak_wrist_force_n_per_arm`.
+
+The physics step is 0.25 ms at high fidelity: `[fidelity] physics_dt_s` caps the scenario's (or the swap model's) 0.5 ms step. A scenario with a finer step keeps it. Ideal fidelity keeps the scenario's step. The 0.5 ms step overstated the seated pull by 82 % (see [fidelity-checks.md](fidelity-checks.md)); at 0.25 ms it has settled. `swap --physics-dt` sets the step exactly, at either fidelity.
+
+### Ideal is unchanged
+
+Ideal runs were compared with runs of the commit before the switch (main at 5ed74e9, built separately) by determinism hash:
+
+| Runs | Identical hashes |
+|---|---|
+| Insertion nominal seed 1 | `4e6fe02a1488` on both |
+| Swap seed 1 | `2921cdb7cbc6` on both |
+| All 10 insertion scenarios, seeds 1 to 5 | 50 of 50 |
+| fault_stuck_joint, fault_torque_limit, fault_ft_bias, jam_debris, seeds 1 to 200 (after the controller changes below) | 800 of 800 |
+
+## What is modelled at high fidelity
+
+### Joint actuator (`crates/sim/src/devices/actuator.rs`, shared by both cells)
+
+All angles and torques are referred to the joint output unless named "motor".
+
+- Two masses:
+  - The motor side is integrated in Rust: rotor inertia times the ratio squared, the gear spring, the friction and the motor torque. It runs in sub-steps of at most 62.5 µs, four per 0.25 ms physics step. The speed update is semi-implicit, with the friction linearised by its slope.
+  - The link side is the MuJoCo joint. It receives the gear torque `K (theta - q) + D theta_dot` as `qfrc_applied`. Within a step the link angle is extrapolated linearly from the step's start.
+  - The gear damper's link-speed part, `-D q_dot`, is the MuJoCo joint's own damping, so MuJoCo integrates it implicitly.
+  - The MuJoCo `armature` (0.1 kg m^2) is set to zero, so the rotor inertia is not counted twice.
+- Motor:
+  - torque constant `k_t` and winding resistance `R` on a 48 V bus;
+  - the current loop is a first-order lag of 0.1 ms;
+  - the current is limited to the peak current, which gives the joint's rated torque;
+  - back-EMF limits the current to `(V - k_t N omega) / R`. Together these make a torque-speed line.
+- Friction at the output: `(F_c + (1 - eta) |load| + (F_s - F_c) exp(-(w / w_s)^2)) tanh(w / eps) + F_v w`. This is Coulomb plus a Stribeck peak plus viscous. A load-dependent part comes from the gear efficiency `eta`. The tanh makes the curve smooth through zero instead of using a stick-slip state machine.
+- Drive loops at 8 kHz, all on the drive's own motor encoder:
+  - The motor encoder has 17 bits and 0.5 counts of noise, quantised. Speed comes from count differences through a 2 kHz first-order filter.
+  - The HAL command stays a joint velocity. The drive integrates it into a position reference and runs a P loop on the motor angle. A velocity PI loop follows. Friction feedforward is 80 % of the nominal friction at the commanded speed. The current reference is clamped to the current and voltage window at the estimated speed.
+  - Anti-windup: the integral grows only while the output is not pushed further into saturation. While the torque saturates, the position reference follows the motor. The position error is clamped to 5 mrad.
+- Reported torque (`Drive.torque_nm`) is the drive's estimate `N k_t i`. It is not the true joint torque: the friction the motor overcomes shows up as estimation error (see the checks).
+- A disabled drive brakes its motor and switches the current off. The joint lock used for brakes and seized joints stays as in the ideal model.
+
+### Sensors and timing
+
+| | Insertion cell | Swap cell |
+|---|---|---|
+| Output encoders (2^20 counts per rev, quantised) | as before; noise from the scenario | new: 1 count noise; the controllers read them instead of the true angles |
+| Motor encoders in the drives (17 bit, 0.5 counts noise) | new | new |
+| Speed | drive: encoder differences, filtered | same |
+| Joint torque | drive's estimate from the current | same |
+| Wrist force/torque | as before | new on both arms: the force MuJoCo transmits into the tool body (`mj_rnePostConstraint`), in the tool frame, 0.5 N noise, one period of latency; logged, not used by the controllers |
+| Command delay | new | new |
+
+Command delay and jitter: each control period a new velocity command takes effect a seeded, uniformly drawn whole number of physics steps into the period. The draw is 0.5 to 1.0 ms: 2, 3 or 4 steps at 0.25 ms. Until then the drives run the previous command. This stands for the bus transfer and the drive's cycle. It is drawn from its own random stream, `Timing`; the swap arms draw from `ArmA` and `ArmB`. At ideal fidelity nothing is drawn, so no other stream changes. Each stream is seeded by the run seed, so a run repeats bit for bit.
+
+## Parameters
+
+Values are per joint, base, shoulder, elbow, wrist 1 to 3 (B, S, E, W). They live in `models/robot.toml` under `[fidelity]` and `[actuators]`, each with its own note.
+
+| Parameter | Value | Source or assumption |
+|---|---|---|
+| Maximum joint speed | B, S 2.09 rad/s; E, W 3.14 rad/s | UR10e datasheet (120 and 180 deg/s), `[arm]` |
+| Rated (peak) torque | B, S 330; E 150; W 56 N m | existing model value, `[drives]` |
+| Gear ratio | 101 | assumption: the ratio commonly reported for these joints; not in the datasheet |
+| Rotor inertia, motor side | B, S 9.0e-5; E 4.5e-5; W 1.6e-5 kg m^2 | assumption: rotor plus wave generator. At the output 0.92, 0.46, 0.16 kg m^2, replacing the model's 0.1 kg m^2 armature |
+| Torque constant | B, S 0.16; E, W 0.11 N m/A | assumption: no-load speed 1.4 times the maximum joint speed at 48 V |
+| Winding resistance | B, S 1.5; E 2.2; W 6.0 ohm | assumption: the rated torque holds up to about half the maximum joint speed |
+| Peak current | B, S 20.4; E 13.5; W 5.0 A | rated torque / (ratio x torque constant) |
+| Bus voltage | 48 V | assumption |
+| Current loop | first-order, 0.1 ms | assumption: a closed current loop near 1.6 kHz |
+| Torsional stiffness | B, S 7.8e4; E 3.4e4; W 1.1e4 N m/rad | assumption: the mid-load (K2) catalogue region of harmonic drives in these torque classes (see "found by higher fidelity" 1) |
+| Gear damping | B, S 50; E 25; W 2 N m s/rad | assumption: a few percent of critical for each joint's mode |
+| Coulomb friction | B, S 9.0; E 5.0; W 1.8 N m | assumption: about 3 % of the rated torque |
+| Breakaway (Stribeck peak) | 1.3 times Coulomb | assumption |
+| Stribeck speed | 0.02 rad/s | assumption |
+| Viscous friction | B, S 8; E 4; W 1 N m s/rad | assumption |
+| Friction smoothing | 0.002 rad/s | modelling choice (tanh) |
+| Gear efficiency | 0.9 | assumption: 10 % of the transmitted torque adds to the Coulomb level |
+| Drive loop rate | 8 kHz | assumption |
+| Position gain | B 30, S 20, E 30, W 30 1/s | tuning (below) |
+| Velocity PI | kp B 1200, S 1800, E 600, W 120 N m s/rad; ki 20 to 30 times kp | tuning: pole placement on the two-mass model over the arm's inertia range |
+| Following error limit | 5 mrad | tuning (anti-windup) |
+| Friction feedforward | 80 % of nominal, sign over 0.01 rad/s of command | assumption: the drive's friction model is 20 % short |
+| Motor encoder | 2^17 counts, 0.5 counts noise | assumption |
+| Speed filter | 2 kHz first order | tuning |
+| Command delay | 0.5 to 1.0 ms, whole physics steps | assumption |
+| Physics step | 0.25 ms | convergence (above) |
+| Swap sensors | encoders 1 count, F/T 0.5 N and one period | the insertion nominal scenario's values |
+
+## Actuator-level checks
+
+`crates/sim/tests/actuator_checks.rs` runs one joint's actuator on a rigid link. The link inertia is the arm's at the start pose with the other joints held, measured in the MuJoCo cell. The physics step is the high-fidelity one. Every check is a cargo test and also runs under Bazel (`//crates/sim:actuator_checks`). `python tools/actuator_plots.py` runs them in release mode, writes the plots below and prints the table. Limits are drawn in red.
+
+| Check | Assertion |
+|---|---|
+| Friction curve | At constant speeds from 0.002 to 1 rad/s, the drive's current-based torque reads the model friction within 3 % (+0.05 N m) |
+| Static stiffness | With the drive holding its motor, an external torque up to 80 % of rated deflects the link by torque / K within 1 % |
+| Step response and bandwidth | For a 0.1 rad/s speed step: rise under 50 ms, overshoot under 70 %, 2 % settling under 0.3 s. Speed bandwidth over 15 Hz |
+| Torque-speed limit | Accelerating flat out, the drive's torque follows the current-then-voltage line. At the rated maximum speed it is within 3 % of the line, between 30 and 70 % of peak |
+| Gravity hold | The arm's weight comes on at once. The motor settles within 0.1 mrad, the link deflects by load / K, and the motor current is load / (ratio x k_t) within the friction band |
+
+| Joint | Link inertia, kg m^2 | Rise, ms | Overshoot, % | 2 % settling, ms | Speed bandwidth, Hz | Torque at max speed, N m (peak) | Hold current, A (expected) | Gravity load, N m |
+|---|---|---|---|---|---|---|---|---|
+| base | 6.37 | 11.5 | 60 | 154 | 25 | 153 (330) | 0.0 (0.0) | 0 |
+| shoulder | 14.30 | 17.2 | 66 | 274 | 20 | 152 (330) | 5.76 (5.62) | 91 |
+| elbow | 3.36 | 12.8 | 62 | 172 | 25 | 66 (150) | 6.37 (6.25) | 69 |
+| wrist 1 | 0.28 | 6.2 | 58 | 74 | 50 | 24 (56) | 0.82 (0.80) | 9 |
+| wrist 2 | 0.72 | 10.5 | 60 | 118 | 32 | 24 (56) | 0.0 (0.0) | 0 |
+| wrist 3 | 0.01 | 1.7 | 41 | 32 | 200 | 24 (56) | 0.0 (0.0) | 0 |
+
+Measured static deflection matches torque / K within 1 % on every joint: at the shoulder's 91 N m gravity load the link sits 1.16 mrad behind its motor, about 1.2 mm at the tool. When the full load comes on at once, from a drive holding nothing, the link sags at most 3.0 mrad at the shoulder and 5.2 mrad at the elbow, deflection included. The motor then returns to within 0.1 mrad of its angle.
+
+The speed step overshoots because the drive is in position mode. It integrates the speed command into a position reference, and after the first ramp the speed overshoots to win back the lag. The thresholds guard against regressions; they are not requirements of any product.
+
+![Friction](images/actuator_friction.png)
+
+![Static stiffness](images/actuator_stiffness.png)
+
+![Speed steps and frequency response](images/actuator_steps.png)
+
+![Torque-speed line](images/actuator_torque_speed.png)
+
+![Gravity hold and the torque estimate](images/actuator_gravity.png)
+
+The right-hand gravity plot shows the shoulder moving up and down slowly under its 91 N m load. The current-based estimate reads 20 N m above the true gear torque while lifting and 20 N m below while lowering: the friction band.
+
+IDEAL_VS_HIGH
+
+## Found by higher fidelity
+
+Each item below was found by running the scenarios at high fidelity. Before and after numbers are from the runs named. Items 5 and 6 change the robot software, the rest the drive model or its tuning. Every change was checked to leave the ideal runs bit for bit as they were (see above).
+
+### 1. Rigid-model drive gains leave the arm's first modes almost undamped
+- Symptom: with velocity-loop gains in the style of the ideal drive (kp 1500, 1500, 600, 120 N m s/rad, ki 40 times kp) on the flexible joints, nominal seed 1 rang at 6 to 7 Hz. Tracking reached 2.77 mm against the 2.0 mm limit. With low gains (kp 400, 400, 200, 40) friction made the tool hunt by 1 to 2 mm, and Align never ended.
+- Cause: a velocity loop closed on the motor sees the link through the gear spring. With a link inertia 4 to 15 times the reflected rotor inertia, high gains pin the motor and leave the link to swing on the spring. A pole analysis of the two-mass loop gave a damping ratio of 0.06 for the shoulder's 7.3 Hz mode.
+- Fix: gains placed on the two-mass model so that the worst damping ratio over the arm's inertia range is 0.26 to 0.38: kp 1200, 1800, 600, 120; ki 20 to 30 times kp; position gain 20 to 30 /s. The stiffness was also raised to the mid-load (K2) catalogue region from a softer first guess (5e4, 5e4, 2.5e4, 5e3 N m/rad).
+- After: over 200 nominal seeds, tracking 0.79 mm median and 1.38 mm worst.
+- Honest caveat: the stiffness was raised after this failure was seen. With the softer first guess and the best gains found, 8 nominal seeds passed, but tracking reached 1.89 to 2.00 mm, with no margin. The insertion's tracking margin depends on the gear stiffness assumption.
+
+### 2. Catch-up lurch when a torque limit lifts
+- Symptom: fault_torque_limit failed 53 of 200 seeds (0.5 ms step). 54 ms after the 1 s limit lifted, joints still moved at 0.02 rad/s, so the safe stop was not at rest when the run ended.
+- Cause: while the drive saturated, its position reference held still, but the arm sagged up to the 5 mrad error clamp. When the limit lifted, the stored error asked for 0.1 rad/s at once.
+- Fix: while the torque saturates, the position reference follows the motor. Releasing a limit then brings no catch-up.
+- After: 20 of 20, then 195 of 200 in the final sweep. The 5 left are open item 7.
+
+### 3. Friction feedforward from the wrong signal
+- Symptom (0.5 ms step): taking the feedforward from the drive's speed reference, which includes the position loop's correction, gave a 16.3 N seated pull on rail_jam seed 3 (limit 15 N). The Coulomb part changing sign over 0.002 rad/s gave a 0.60 mm final position error on nominal seed 16 (limit 0.5 mm).
+- Cause: near zero speed the feedforward flipped with every small correction, and each flip kicked the arm by twice the Coulomb level.
+- Fix: the feedforward follows the commanded speed only, and changes sign over 0.01 rad/s. Its load part comes from the held torque.
+- After: 30 runs of nominal, rail_jam and seated_pull: seated pull 9.2 N worst. 90 runs: final position error 0.34 mm worst. The tail is not gone; see open item 7.
+
+### 4. Physics step too coarse for the seated pull
+- Symptom: at 0.5 ms, seated pull reached 13.8 to 16.3 N over 10 seeds of nominal and the regressions (limit 15 N), against 6.6 N in the ideal model. [fidelity-checks.md](fidelity-checks.md) found the same quantity 82 % high at 0.5 ms with the ideal model.
+- Fix: a 0.25 ms physics step at high fidelity.
+- After: 200 seeds: seated pull SEATED_AFTER. Cost: the insertion's real-time factor is 6 to 7 (ideal 8 to 9), because the lockstep exchange dominates. The swap runs about 3 times slower than ideal (SWAP_RTF).
+
+### 5. The tool's inertia read as contact during the approach (robot software)
+- Symptom: seed 64 of every scenario stopped with `ft_bias` at 0.92 s, in free space at the end of the approach.
+- Cause: the free-space contact limit is 20 N. Decelerating the 6.33 kg tool reads 12.1 N median and 14.7 N worst on the rigid arm (200 seeds). The flexible arm decelerates the tool harder and reads 17.2 N median, 20.3 N p99 and 21.2 N worst.
+- Fix: free-space limit 25 N (`ft_free_limit_n`). A 30 N bias step is still caught: fault_ft_bias passes 200 of 200, and the ideal runs do not change.
+- After: no `ft_bias` stop in any scenario but fault_ft_bias over 2000 runs.
+
+### 6. A stuck joint named as a torque limit (robot software)
+- Symptom: fault_stuck_joint failed 3 of 200 seeds (54, 69, 76): the robot named `torque_limit`.
+- Cause: on the flexible joint the motor winds the gear up against the seized link. The drive saturates within about 0.1 s, while the robot's following-error check needs 3 mrad of lag. At slow commanded speeds the drive won the race. The rule "its following error names it first" no longer held.
+- Fix: a drive saturated at its rated torque is taken as blocked, not limited. The torque-limit check then waits `blocked_hold_s` = 0.25 s, so the stuck-joint check names it. Saturation below the rating still counts after 0.05 s, as before; a lowered limit (fault_torque_limit: 60 N m on a 330 N m joint) is below the rating.
+- After: fault_stuck_joint 200 of 200, all named `stuck_joint`. fault_torque_limit: all 200 named `torque_limit`.
+
+### 7. Open: slow Align, and the checks at the run's last instant
+OPEN_ITEM
+
