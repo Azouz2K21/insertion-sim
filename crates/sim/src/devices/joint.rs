@@ -45,10 +45,6 @@ pub struct FidelityConfig {
     pub physics_dt_s: f64,
     /// A new velocity command takes effect this long into its period, s, rounded to whole physics steps (uniform, inclusive).
     pub command_delay_s: [f64; 2],
-    /// Swap cell sensors (the insertion cell takes its own from the scenario).
-    pub swap_encoder_noise_counts: f64,
-    pub swap_ft_noise_n: f64,
-    pub swap_ft_latency_periods: u32,
 }
 
 impl FidelityConfig {

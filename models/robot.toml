@@ -77,9 +77,6 @@ sensed_com_m = [0.0003, 0.0013, 0.2189]                 # its centre of mass in 
 mode = "high"                    # "ideal": the PI drives above on the true joint speed, rigid joints (the original model); "high": [actuators] below
 physics_dt_s = 0.00025           # physics step at high fidelity (the scenario's or model's step when smaller); ideal keeps the scenario's step
 command_delay_s = [0.0005, 0.001]  # a new velocity command takes effect 0.5 to 1.0 ms (whole physics steps, seeded) into its period: bus transfer plus drive cycle
-swap_encoder_noise_counts = 1.0  # swap cell sensors: the nominal insertion scenario's values
-swap_ft_noise_n = 0.5
-swap_ft_latency_periods = 1
 
 # High-fidelity joint actuators, base to wrist; output side unless named motor. Source or assumption of each value in docs/fidelity.md.
 [actuators]

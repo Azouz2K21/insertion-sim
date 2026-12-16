@@ -1,0 +1,20 @@
+# For controller examples (examples/python_controller): the arm in free space, no faults, no pass criteria.
+# The socket stays where the nominal scenario has it, still and out of the way of small moves from the start pose.
+name = "free_motion"
+description = "The arm in free space at the start pose, for plugging in a controller"
+seed = 1
+duration_s = 60.0             # upper bound; the controller ends the run earlier by closing its stream
+physics_dt_s = 0.0005
+control_period_s = 0.002
+
+[socket]
+position_m = [-0.8025, 0.62, 0.8455]
+rpy_deg = [-90.0, 0.0, 90.0]
+
+[devices]
+encoder_noise_counts = 1.0
+ft_noise_n = 0.5
+ft_latency_periods = 1
+tracker_noise_mm = 0.2
+tracker_rate_hz = 100.0
+tracker_latency_periods = 5

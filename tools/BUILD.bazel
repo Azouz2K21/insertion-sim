@@ -9,7 +9,7 @@ py_library(
     data = [
         "//:proto/insertion/v1/hal.proto",
         "//:proto/thread/v1/thread.proto",
-    ] + glob(["live/**"]),
+    ],
     visibility = ["//tools/tests:__pkg__"],
     deps = [
         "@pip_deps//grpcio_tools",

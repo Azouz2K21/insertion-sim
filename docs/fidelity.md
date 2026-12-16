@@ -1,24 +1,23 @@
 # Fidelity: joint drives, sensors and timing
 
-Both cells can run their arms on one of two device models:
+The insertion cell can run its arm on one of two device models:
 
-- `ideal`: the original model. A PI velocity loop on the true joint speed sends torque straight to a rigid MuJoCo joint. The swap controllers read true joint states. Runs at this fidelity reproduce the runs from before the switch existed, bit for bit.
-- `high` (the default): every joint is a motor with a current loop and a voltage limit, behind a flexible harmonic drive with friction. The drive closes position and velocity loops on its own motor encoder. Commands reach the drives after a seeded delay. The swap controllers read encoder and wrist force/torque sensor models.
+- `ideal`: the original model. A PI velocity loop on the true joint speed sends torque straight to a rigid MuJoCo joint. Runs at this fidelity reproduce the runs from before the switch existed, bit for bit.
+- `high` (the default): every joint is a motor with a current loop and a voltage limit, behind a flexible harmonic drive with friction. The drive closes position and velocity loops on its own motor encoder. Commands reach the drives after a seeded delay.
 
-This is a higher-fidelity model with stated assumptions. It has not been validated against hardware. Only the UR10e joint speed limits come from the datasheet; every other number below is an assumption, and the table says why it was picked. The whole-system checks of the physics under both models are in [fidelity-checks.md](fidelity-checks.md).
+This is a higher-fidelity model with stated assumptions. It has not been validated against hardware. Only the UR10e joint speed limits come from the datasheet; every other number below is an assumption, and the table says why it was picked. The whole-system checks of the physics are in [fidelity-checks.md](fidelity-checks.md).
 
 ## The switch
 
 | Where | How |
 |---|---|
-| `models/robot.toml` | `[fidelity] mode = "high"` or `"ideal"`: the default of both cells |
+| `models/robot.toml` | `[fidelity] mode = "high"` or `"ideal"`: the default |
 | A scenario file | `fidelity = "ideal"` at the top level overrides robot.toml for that scenario |
 | Insertion sim, `tools/run.py` | `--fidelity ideal` or `--fidelity high` overrides both |
-| Swap | `swap --fidelity ideal` or `--fidelity high`; `--physics-dt <s>` sets the physics step. The same switch picks the swap cell model: welds and a linear charge at ideal fidelity, friction grasps, the latch's tooth and contact charging at high (`models/swap_cell_high.xml`, see [battery-swap.md](battery-swap.md)). There is one `Fidelity` type, `sim::devices::Fidelity` |
 
-The run log records the mode: `RunInfo.fidelity` in the insertion MCAP (absent, so zero, at ideal fidelity), and `fidelity` in the swap's `summary.json`. At high fidelity the swap also logs `peak_wrist_force_n_per_arm`.
+There is one `Fidelity` type, `sim::devices::Fidelity`. The run log records the mode: `RunInfo.fidelity` in the MCAP (absent, so zero, at ideal fidelity).
 
-The physics step is 0.25 ms at high fidelity: `[fidelity] physics_dt_s` caps the scenario's (or the swap model's) 0.5 ms step. A scenario with a finer step keeps it. Ideal fidelity keeps the scenario's step. The 0.5 ms step overstated the seated pull by 82 % (see [fidelity-checks.md](fidelity-checks.md)); at 0.25 ms it has settled. `swap --physics-dt` sets the step exactly, at either fidelity.
+The physics step is 0.25 ms at high fidelity: `[fidelity] physics_dt_s` caps the scenario's 0.5 ms step. A scenario with a finer step keeps it. Ideal fidelity keeps the scenario's step. The 0.5 ms step overstated the seated pull by 82 % (see [fidelity-checks.md](fidelity-checks.md)); at 0.25 ms it has settled.
 
 ### Ideal is unchanged
 
@@ -27,13 +26,11 @@ Ideal runs were compared with runs of the commit before the switch (main at 5ed7
 | Runs | Identical hashes |
 |---|---|
 | Insertion nominal seed 1 | `4e6fe02a1488` on both |
-| Swap seed 1 | `2921cdb7cbc6` on both |
 | All 10 insertion scenarios, 200 seeds each (final build) | 2000 of 2000 |
-| Swap seeds 1 to 20 (final build) | 20 of 20 |
 
 ## What is modelled at high fidelity
 
-### Joint actuator (`crates/sim/src/devices/actuator.rs`, shared by both cells)
+### Joint actuator (`crates/sim/src/devices/actuator.rs`)
 
 All angles and torques are referred to the joint output unless named "motor".
 
@@ -57,16 +54,16 @@ All angles and torques are referred to the joint output unless named "motor".
 
 ### Sensors and timing
 
-| | Insertion cell | Swap cell |
-|---|---|---|
-| Output encoders (2^20 counts per rev, quantised) | as before; noise from the scenario | new: 1 count noise; the controllers read them instead of the true angles |
-| Motor encoders in the drives (17 bit, 0.5 counts noise) | new | new |
-| Speed | drive: encoder differences, filtered | same |
-| Joint torque | drive's estimate from the current | same |
-| Wrist force/torque | as before | new on both arms: the force MuJoCo transmits into the tool body (`mj_rnePostConstraint`), in the tool frame, 0.5 N noise, one period of latency; logged, not used by the controllers |
-| Command delay | new | new |
+| | At high fidelity |
+|---|---|
+| Output encoders (2^20 counts per rev, quantised) | as before; noise from the scenario |
+| Motor encoders in the drives (17 bit, 0.5 counts noise) | new |
+| Speed | drive: encoder differences, filtered |
+| Joint torque | drive's estimate from the current |
+| Wrist force/torque | as before |
+| Command delay | new |
 
-Command delay and jitter: each control period a new velocity command takes effect a seeded, uniformly drawn whole number of physics steps into the period. The draw is 0.5 to 1.0 ms: 2, 3 or 4 steps at 0.25 ms. Until then the drives run the previous command. This stands for the bus transfer and the drive's cycle. It is drawn from its own random stream, `Timing`; the swap arms draw from `ArmA` and `ArmB`. At ideal fidelity nothing is drawn, so no other stream changes. Each stream is seeded by the run seed, so a run repeats bit for bit.
+Command delay and jitter: each control period a new velocity command takes effect a seeded, uniformly drawn whole number of physics steps into the period. The draw is 0.5 to 1.0 ms: 2, 3 or 4 steps at 0.25 ms. Until then the drives run the previous command. This stands for the bus transfer and the drive's cycle. It is drawn from its own random stream, `Timing`. At ideal fidelity nothing is drawn, so no other stream changes. Each stream is seeded by the run seed, so a run repeats bit for bit.
 
 ## Parameters
 
@@ -101,7 +98,6 @@ Values are per joint, base, shoulder, elbow, wrist 1 to 3 (B, S, E, W). They liv
 | Holding brake delay | 0 s | optimistic simplification: real brakes take milliseconds to engage (item 7) |
 | Command delay | 0.5 to 1.0 ms, whole physics steps | assumption |
 | Physics step | 0.25 ms | convergence (above) |
-| Swap sensors | encoders 1 count, F/T 0.5 N and one period | the insertion nominal scenario's values |
 
 ## Actuator-level checks
 
@@ -142,7 +138,7 @@ The right-hand gravity plot shows the shoulder moving up and down slowly under i
 
 ## High against ideal
 
-Same seeds, same scenarios, final build (`out/sweepi2` and `out/sweep5`, 200 seeds of each insertion scenario; swap seeds 1 to 20).
+Same seeds, same scenarios, final build (`out/sweepi2` and `out/sweep5`, 200 seeds of each insertion scenario).
 
 | Nominal, seed 1 | Ideal | High | Limit |
 |---|---|---|---|
@@ -181,31 +177,13 @@ Same seeds, same scenarios, final build (`out/sweepi2` and `out/sweep5`, 200 see
 | Final side load, N | 5.75 / 12.15 / 19.56 | 3.35 / 7.83 / 10.09 | 11.95 / 17.78 / 20.73 | 2.95 / 8.58 / 10.61 |
 | Misalignment, deg | 0.007 / 0.018 / 0.023 | 0.009 / 0.024 / 0.033 | 0.008 / 0.018 / 0.023 | 0.010 / 0.022 / 0.027 |
 
-The swap's high column also runs the high swap cell (friction grasps, the latch's tooth, contact charging), so its differences are not the drives' alone.
-
-| Swap, seeds 1 to 20 | Ideal | High | Limit |
-|---|---|---|---|
-| Runs | 20 | 20 | |
-| Completed all 8 steps | 20/20 | 20/20 | |
-| Tracking max, mm | 0.534 to 0.541 | 1.196 to 1.216 | 10 |
-| Peak button force, N | 24.5 to 24.5 | 17.0 to 19.4 | 30 |
-| Peak drone contact, N | 54.7 | 51.0 to 57.9 | 120 |
-| Release gap, mm | 0.46 | 0.41 | 5 |
-| Depleted battery off its slot, mm | 0.29 | 1.04 | 3 |
-| Following error max, mrad | 2.49 to 2.52 | 1.93 to 1.95 | 10 |
-| Peak wrist force (high only), N | | 49.9 to 50.4 | |
-| Physics step, ms | 0.5 | 0.25 | |
-| Seed 1 hash | `2921cdb7cbc6` | `4c0d57c2c84e` | |
-
 Speed, one run at a time on the development PC (Windows, release build):
 
 | Run | Ideal | High |
 |---|---|---|
 | Insertion nominal, seeds 1 to 3 | 10.1 to 10.6 times real time | 8.3 to 8.5 times |
-| Swap seed 1 | 19 times (5.6 s for 107 s of sim time) | 3.9 times (27 s for 105 s) |
-| Swap seed 1, high at a 0.5 ms step | | 7.1 times (15 s) |
 
-The insertion is limited by the lockstep exchange, so its high model costs about 20 %. The swap runs in one process, so it pays the full cost: half the step doubles the physics, and the friction grasps and the drives add the rest. At 0.5 ms the swap's seed 1 also completes (drone contact 58.2 N, button 17.5 N), but the 0.25 ms step is the one the 20-seed check uses.
+The insertion is limited by the lockstep exchange, so its high model costs about 20 %.
 
 ## Found by higher fidelity
 
@@ -233,7 +211,7 @@ Each item below was found by running the scenarios at high fidelity. Before and 
 ### 4. Physics step too coarse for the seated pull
 - Symptom: at 0.5 ms, seated pull reached 13.8 to 16.3 N over 10 seeds of nominal and the regressions (limit 15 N), against 6.6 N in the ideal model. [fidelity-checks.md](fidelity-checks.md) found the same quantity 82 % high at 0.5 ms with the ideal model.
 - Fix: a 0.25 ms physics step at high fidelity.
-- After: 200 seeds each of nominal, rail_jam and seated_pull: seated pull 4.8 N median and 10.8 N worst (ideal: 4.1 N and 14.3 N). Cost: the insertion runs 8.3 times real time against 10.3 at ideal fidelity, because the lockstep exchange dominates. The swap runs at 3.9 times real time against 7.1 at 0.5 ms (ideal 19); see the speed table above.
+- After: 200 seeds each of nominal, rail_jam and seated_pull: seated pull 4.8 N median and 10.8 N worst (ideal: 4.1 N and 14.3 N). Cost: the insertion runs 8.3 times real time against 10.3 at ideal fidelity, because the lockstep exchange dominates.
 
 ### 5. The tool's inertia read as contact during the approach (robot software)
 - Symptom: seed 64 of every scenario stopped with `ft_bias` at 0.92 s, in free space at the end of the approach.

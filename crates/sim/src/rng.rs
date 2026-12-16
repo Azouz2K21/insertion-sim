@@ -13,8 +13,6 @@ pub enum Stream {
     Tracker = 3,
     MotorEncoders = 4,
     Timing = 5,
-    ArmA = 6,
-    ArmB = 7,
 }
 
 /// A deterministic random stream.

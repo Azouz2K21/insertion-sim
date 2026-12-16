@@ -1,6 +1,7 @@
 """Stand-ins for the sim and robot binaries: the sim waits for the robot on its port, then writes a synthetic run."""
 
 import argparse
+import json
 import os
 import socket
 import sys
@@ -19,6 +20,11 @@ def sim(args):
                     break
     drift = 1 if os.environ.get("FAKE_SIM_DRIFT") and Path(args.out).name != "run.mcap" else 0
     synth.write_run(args.out, duration_s=5.5, seed=args.seed + drift)
+    if args.pace:
+        spread = {"p50": 100.0, "p99": 900.0, "max": 2500.0}
+        Path(args.timing).write_text("cycle,step_us,send_late_us,response_us,missed\n0,90.0,0.0,100.0,0\n")
+        print(json.dumps({"realtime": {"pace": args.pace, "cycles": 2750, "deadline_misses": 1, "response_us": spread,
+                                       "step_us": spread, "send_late_us": spread}}))
 
 
 def robot(args):
@@ -30,9 +36,10 @@ def robot(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", choices=["sim", "robot"])
-    for flag in ("--scenario", "--out", "--addr", "--config"):
+    for flag in ("--scenario", "--out", "--addr", "--config", "--timing"):
         parser.add_argument(flag)
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--pace", type=float, default=0.0)
     parser.add_argument("--port", type=int)
     args = parser.parse_args()
     sim(args) if args.binary == "sim" else robot(args)

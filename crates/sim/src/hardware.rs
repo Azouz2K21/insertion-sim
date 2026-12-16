@@ -201,6 +201,11 @@ impl Hardware {
         })
     }
 
+    /// Control period, ns.
+    pub fn period_ns(&self) -> u64 {
+        self.period_ns
+    }
+
     /// Sim time at the start of the next period, ns.
     pub fn now_ns(&self) -> u64 {
         self.period * self.period_ns
