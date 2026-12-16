@@ -34,17 +34,46 @@ struct Args {
     /// Physics step, s; a whole fraction of the 2 ms control period (default: 0.5 ms at ideal fidelity, 0.25 ms at high).
     #[arg(long)]
     physics_dt: Option<f64>,
+    /// Change a setting of a batch run, e.g. --set speed_scale=1.5 (repeatable; clamped to its range).
+    #[arg(long = "set", value_name = "NAME=VALUE")]
+    set: Vec<String>,
+}
+
+/// Default settings with each NAME=VALUE applied; a clamped value is reported on stderr.
+fn settings(pairs: &[String]) -> Result<Params, String> {
+    let mut p = Params::default();
+    for pair in pairs {
+        let (name, value) = pair
+            .split_once('=')
+            .ok_or(format!("--set {pair}: expected NAME=VALUE"))?;
+        let v: f64 = value
+            .trim()
+            .parse()
+            .map_err(|_| format!("--set {pair}: {value} is not a number"))?;
+        let got = p
+            .set(name.trim(), v)
+            .ok_or(format!("--set {pair}: unknown setting or not finite"))?;
+        if got != v {
+            eprintln!("swap: {name} = {got} (clamped from {v})");
+        }
+    }
+    Ok(p)
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let params = Params {
+    let fixed = |p: Params| Params {
         fidelity: args.fidelity,
         physics_dt_s: args.physics_dt,
-        ..Params::default()
+        ..p
     };
     if args.live {
-        return match live(&args.models, args.seed, args.speed, params) {
+        return match live(
+            &args.models,
+            args.seed,
+            args.speed,
+            fixed(Params::default()),
+        ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("swap: {e}");
@@ -53,6 +82,13 @@ fn main() -> ExitCode {
         };
     }
     let jsonl = args.log_jsonl.as_deref();
+    let params = match settings(&args.set) {
+        Ok(p) => fixed(p),
+        Err(e) => {
+            eprintln!("swap: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     match run(&args.models, args.seed, params, &args.out, jsonl) {
         Ok(o) => {
             print!("{}", o.summary);
@@ -65,6 +101,25 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("swap: {e}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_apply_by_name_and_refuse_bad_pairs() {
+        let p = settings(&["speed_scale=1.5".into(), " hover_m = 0.8".into()]).unwrap();
+        assert_eq!((p.speed_scale, p.hover_m), (1.5, 0.8));
+        assert_eq!(
+            settings(&["grip_force_n=500".into()]).unwrap().grip_force_n,
+            80.0
+        );
+        assert_eq!(settings(&[]).unwrap(), Params::default());
+        for bad in ["speed_scale", "nope=1", "hover_m=x", "hover_m=nan"] {
+            assert!(settings(&[bad.into()]).is_err(), "{bad}");
         }
     }
 }
