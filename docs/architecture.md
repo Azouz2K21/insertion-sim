@@ -2,7 +2,7 @@
 
 insertion-sim tests robot software against simulated hardware the way a robot team tests against a real cell: the robot software is a separate Rust process that reaches the hardware only through the `hal` traits, and the simulator stands behind the same interface.
 
-This page describes the insertion cell. The battery swap ([battery-swap.md](battery-swap.md)) runs in one process and reuses the drive models and kinematics. The needle-insertion cell ([thread-insertion.md](thread-insertion.md)) has the same two-process lockstep design with its own bus, `ThreadBus`.
+This page describes the insertion cell. The needle-insertion cell ([thread-insertion.md](thread-insertion.md)) has the same two-process lockstep design with its own bus, `ThreadBus`.
 
 ## Processes and the lockstep link
 
@@ -33,11 +33,10 @@ One bidirectional gRPC stream carries the whole run: one `Command` in, one `Sens
 | `crates/controller` | Pure controller: `step(time, inputs) -> (MotorCommand, ControllerStatus)`; state machine, UR10e kinematics, resolved-rate motion, force-limited insertion, fault detection. No I/O, no clock reads |
 | `crates/robot` | Binary: tokio current-thread runtime, gRPC bus client implementing the `hal` traits, the control loop |
 | `crates/sim` | Binary: MuJoCo through a thin FFI layer, device models, faults, scenario loader, gRPC server, MCAP writer |
-| `crates/swap` | Binary: the two-arm battery swap in one process, reusing the drive models and kinematics ([battery-swap.md](battery-swap.md)) |
 | `crates/thread_sim`, `crates/thread_robot` | Binaries: the needle-insertion cell's sim and robot ([thread-insertion.md](thread-insertion.md)) |
 | `models/` | MJCF of the cell (arm, payload, socket on its moving carrier) and meshes, with licences; `robot.toml` with every threshold and the fidelity switch |
 | `scenarios/` | Scenario files (TOML), see `docs/scenario-format.md` |
-| `tools/` | Python: `run.py` (launch sim and robot, one scenario or a sweep), `check.py`, `report.py`, `sweep.py`, `dethash.py`, `repro.py` |
+| `tools/` | Python: `run.py` (launch sim and robot, one scenario or a sweep), `check.py`, `report.py`, `sweep.py`, `dethash.py`, `repro.py`; index in [tools/README.md](../tools/README.md) |
 
 ## Timing (lockstep)
 
@@ -100,7 +99,7 @@ Each joint's drive is a `JointDrive` (`crates/sim/src/devices/joint.rs`), built 
 
 ```mermaid
 flowchart TB
-    cli["--fidelity on sim, tools/run.py or swap"] --> pick
+    cli["--fidelity on sim or tools/run.py"] --> pick
     scen["fidelity = ... in the scenario"] --> pick
     toml["[fidelity] mode in models/robot.toml<br/>(high)"] --> pick
     pick{"first one set,<br/>in this order"}
