@@ -128,7 +128,7 @@ by prediction. The camera's tissue shift is regressed on the cardiac and respira
 squares) to predict lateral motion the same way. The filter settles for 2 s before the first insertion.
 
 In contact the sensor sees the dimple beside the needle, so the sample is corrected by `w u` (`u` from the force,
-`w` fitted from the dimple phase of earlier insertions) and given a variance of (0.4 to 0.6 times that correction)^2.
+`w` fitted from the dimple phase of earlier insertions) and given a variance of (0.6 to 0.8 times that correction)^2.
 
 **Anomaly check.** Every sample is compared with what a snapshot of the model 0.25 s old predicts. Three
 consecutive deviations above max(30 um, 6 sigma of the usual deviation) plus the contact uncertainty name a
@@ -165,7 +165,7 @@ acceleration limits.
 | `needle_stuck` | a pull beyond 2.5 mN while retracting | extract at 1 mm/s, never pulling more than 5 mN |
 | `thread_not_released` | the camera does not report the thread within 0.25 s | lift and stop |
 | `encoder_glitch` | an encoder step more than 5 um (20 um on W) off what was commanded | drive W up open loop for 1.5 mm, then drives off |
-| vessel too close | a new map puts the target within 60 um of a vessel | needle out, target skipped, carry on |
+| vessel too close | a new map puts the target within 60 um of a vessel wall | needle out, target skipped, carry on |
 | no puncture | 700 um below the predicted surface without a force drop | lift |
 
 ## Metrics and criteria
@@ -188,8 +188,8 @@ Windows, and the Linux CI job gives the same metrics (its hashes differ, as floa
 
 ### Nominal (seed 1)
 
-Six of six threads placed, run hash `4f4497e118a0` twice. Depth errors 2.5, 0.9, -1.8, -0.8, -1.2, 3.2 um; lateral
-errors 1.3-2.1 um; closest thread 104 um from a vessel wall; peak force 1.76 mN; dimple 108 um; tracking RMS 1.3
+Six of six threads placed, run hash `6b40979ebea7` twice. Depth errors 2.4, 1.5, -1.7, 0.1, -1.6, 3.4 um; lateral
+errors 1.3-2.1 um; closest thread 104 um from a vessel wall; peak force 1.77 mN; dimple 108 um; tracking RMS 1.3
 um; 63 threads per minute.
 
 ![telemetry](../results/thread/telemetry.png)
@@ -204,26 +204,27 @@ change ahead either) and `none` (the mean surface height, no gate, no lateral tr
 
 | Metric | predict | delayed | none |
 |---|---|---|---|
-| Runs passing all criteria | 195 / 200 | 193 / 200 | 0 / 200 |
-| Threads placed (of requested) | 1183 / 1200 | 1179 / 1200 | 981 / 1200 |
-| Failed insertions (not placed or out of tolerance) | 17 | 21 | 757 |
-| Depth error, mean signed (um) | 4.0 | 4.7 | 1.3 |
-| Depth error, mean / p95 / max abs (um) | 4.5 / 11.6 / 32.7 | 6.4 / 19.6 / 35.0 | 49.7 / 117.6 / 180.6 |
-| Lateral error, mean / p95 / max (um) | 1.6 / 2.7 / 4.1 | 2.7 / 6.5 / 12.2 | 7.5 / 18.1 / 33.4 |
-| Surface speed at puncture, p95 (um/s) | 311 | 740 | 798 |
-| Needle-surface speed error at puncture, p95 (um/s) | 377 | 568 | 799 |
+| Runs passing all criteria | 197 / 200 | 194 / 200 | 0 / 200 |
+| Threads placed (of requested) | 1188 / 1200 | 1184 / 1200 | 1044 / 1200 |
+| Failed insertions (not placed or out of tolerance) | 12 | 16 | 724 |
+| Depth error, mean signed (um) | 3.9 | 4.9 | 0.6 |
+| Depth error, mean / p95 / max abs (um) | 4.5 / 11.4 / 27.5 | 6.6 / 20.3 / 35.5 | 49.4 / 117.1 / 182.7 |
+| Lateral error, mean / p95 / max (um) | 1.6 / 2.7 / 4.1 | 2.7 / 6.5 / 12.2 | 7.4 / 17.8 / 33.4 |
+| Surface speed at puncture, p95 (um/s) | 311 | 736 | 794 |
+| Needle-surface speed error at puncture, p95 (um/s) | 283 | 462 | 795 |
 | Tracking error RMS, mean (um) | 1.6 | 5.5 | 69.9 |
-| Runs ending in a false motion_anomaly stop | 5 | 6 | 47 |
+| Runs ending in a false motion_anomaly stop | 3 | 5 | 34 |
 
 ![distributions](../results/thread/distributions.png)
 
 Prediction matters most laterally (p95 2.7 against 6.5 um) and in when the needle meets the tissue (p95 surface
-speed at puncture 311 against 740 um/s); in depth the gap is smaller (p95 11.6 against 19.6 um) because in contact
+speed at puncture 311 against 736 um/s); in depth the gap is smaller (p95 11.4 against 20.3 um) because in contact
 the filter is corrected by the depth sensor and the depth comes from force and deflection, not from the prediction
-alone. Without compensation, depth errors reach 180 um and no run meets the criteria.
+alone. Without compensation, depth errors reach 183 um and no run meets the criteria.
 
-The five failing `predict` runs end in `motion_anomaly` stops with no fault injected: false alarms of the anomaly
-check, safe (needle out, stage stopped) but not successful. The signed depth error has a +4 um bias (slightly too
+The three failing `predict` runs end in `motion_anomaly` stops with no fault injected: false alarms of the anomaly
+check, safe (needle out, stage stopped) but not successful. They come at the end of an insertion into soft tissue,
+where the contact correction of the depth sample is largest. The signed depth error has a +4 um bias (slightly too
 deep), from the deflection observer.
 
 ### Faults (seed 1)
@@ -232,17 +233,34 @@ deep), from the deflection observer.
 |---|---|---|---|---|---|---|
 | fault_depth_dropout | depth sensor silent 10 ms after the 2nd puncture | safe_abort | depth_dropout | 24 | 24 | 50 / 250 |
 | fault_latency_spike | depth samples 40 ms late from the 2nd contact | safe_abort | latency_spike | 1 | 4 | 50 / 250 |
-| fault_arrhythmia | early beat of 150 um at the 2nd contact | safe_abort | motion_anomaly | 280 | 0 (already out) | 350 / 250 |
-| fault_motion_surge | 250 um surge over 0.8 s at the 3rd contact | safe_abort | motion_anomaly | 97 | 46 | 150 / 250 |
-| fault_needle_stuck | tissue grips the needle after the 2nd release, frees at 4 mN | safe_abort | needle_stuck | 43 | 306 | 400 / 1000 |
-| fault_thread_not_released | thread stays on the needle at the 2nd release | safe_abort | thread_not_released | 508 | 0 (already out) | 600 / 250 |
+| fault_arrhythmia | early beat of 150 um at the 2nd contact | safe_abort | motion_anomaly | 280 | 0 (already out) | 500 / 250 |
+| fault_motion_surge | 250 um surge over 0.8 s at the 3rd contact | safe_abort | motion_anomaly | 105 | 50 | 300 / 250 |
+| fault_needle_stuck | tissue grips the needle after the 2nd release, frees at 4 mN | safe_abort | needle_stuck | 43 | 312 | 400 / 1000 |
+| fault_thread_not_released | thread stays on the needle at the 2nd release | safe_abort | thread_not_released | 510 | 0 (already out) | 800 / 250 |
 | fault_encoder_glitch | W encoder jumps 30 um during the 2nd insertion | safe_abort | encoder_glitch | 0 | 16 | 10 / 250 |
-| fault_vessel_too_close | a vessel 30 um beside the 2nd target appears in the map | success, 6 placed | 8:vessel_too_close | 65 | 24 | 100 / 250 |
+| fault_vessel_too_close | a 300 um vessel 30 um beside the 2nd target appears in the map | success, 6 placed | 8:vessel_too_close | 65 | 24 | 100 / 250 |
 
 Each scenario is run twice in CI with the hashes compared. The arrhythmic beat develops over a few hundred
 milliseconds; in this seed it grows after the needle is out, so the stop comes while tracking. The monitor names
 the symptom (`motion_anomaly`) for both the early beat and the surge: telling them apart from the depth signal alone
 is not attempted.
+
+Each fault scenario over 20 seeds (every range drawn per seed, the fault at the same point of the run):
+
+| Scenario | Passing all criteria | Right outcome and fault named | Detection min / median / max (ms) | Needle out after detection, max (ms) |
+|---|---|---|---|---|
+| fault_depth_dropout | 20 / 20 | 20 | 24 / 27 / 31 | 36 |
+| fault_latency_spike | 20 / 20 | 20 | 0 / 1 / 1 | 4 |
+| fault_arrhythmia | 20 / 20 | 20 | 280 / 359 / 419 | 16 |
+| fault_motion_surge | 18 / 20 | 20 | 105 / 188 / 253 | 108 |
+| fault_needle_stuck | 20 / 20 | 20 | 31 / 43 / 70 | 654 |
+| fault_thread_not_released | 20 / 20 | 20 | 488 / 561 / 617 | 0 |
+| fault_encoder_glitch | 20 / 20 | 20 | 0 / 1 / 2 | 28 |
+| fault_vessel_too_close | 20 / 20 | 20 | 38 / 56 / 69 | 28 |
+
+Every run ends with the needle out and the right fault named. In two surge runs a thread placed while the surge
+was building is out of tolerance (depth or lateral) before the monitor trips: the surge is caught as it grows, not
+before.
 
 ### Sim-to-real correlation
 
@@ -265,7 +283,7 @@ frames: encoders, depth samples, needle force), as a real robot would record the
 | Cross-correlation lag (s) | -0.052 | 0.000 |
 | Peak-to-peak error (um) | -31.0 | 9.4 |
 | Beat period error (s) | 0.021 | 0.005 |
-| Puncture (peak) force error (mN) | -0.66 | -0.02 |
+| Puncture (peak) force error (mN) | -0.64 | -0.03 |
 | Contact-to-puncture time error (ms) | 0.3 | 1.7 |
 | Dimple at puncture error (um) | 1.0 | 6.3 |
 | Post-puncture force slope error (mN/mm) | -0.18 | 0.01 |
@@ -276,8 +294,8 @@ frames: encoders, depth samples, needle force), as a real robot would record the
 | Cardiac peak to peak (um) | 95 | 114.7 | 118 |
 | Respiratory rate (per min) | 15 | 14.7 | 14 |
 | Respiratory peak to peak (um) | 190 | 219.5 | 210 |
-| Stiffness (N/m) | 10.5 | 11.9 | 12.5 |
-| Stiffening (per mm) | 1.0 | 1.57 | 1.2 |
+| Stiffness (N/m) | 10.5 | 12.0 | 12.5 |
+| Stiffening (per mm) | 1.0 | 1.50 | 1.2 |
 | Relaxation (ms) | 12.5 | 13.6 | 15 |
 | Puncture force (mN) | 2.0 | 2.49 | 2.4 |
 | Cutting force (mN) | 0.4 | 0.49 | 0.5 |
@@ -315,7 +333,8 @@ python tools/thread_run.py scenarios/thread/nominal.toml --seeds 200 --jobs 6 --
 python tools/thread_run.py scenarios/thread/nominal.toml --seeds 200 --jobs 6 --prune --out out/sweep --compensation none
 python tools/thread_report.py --run out/thread/thread_nominal/1 --sweep predict=out/sweep/thread_nominal \
     --sweep delayed=out/sweep/thread_nominal_delayed --sweep none=out/sweep/thread_nominal_none \
-    --faults out/thread --out results/thread
+    --faults out/thread --fault-sweep out/fault_sweep --out results/thread
+python tools/thread_run.py scenarios/thread/fault_*.toml --seeds 20 --jobs 6 --prune --out out/fault_sweep
 python tools/thread_replay.py out/thread/thread_nominal/1/run.mcap results/thread/replay.gif
 python tools/thread_run.py scenarios/thread/bench/hidden.toml --out out/bench
 python tools/correlate.py out/bench/thread_bench_hidden/7/run.mcap --seed 7
@@ -333,7 +352,7 @@ factor near 10; the 200-seed sweep takes about a minute with 6 jobs.
   target after 700 um of dimple without puncture.
 * The motion model is two periodic trains with variability; real motion has more structure (and the trace option
   is there for it). Only vertical motion drives the depth; lateral motion is a fraction of it.
-* The anomaly check stops about 2.5 % of nominal runs with no fault present (safe, but lost time), and cannot tell
+* The anomaly check stops about 1.5 % of nominal runs with no fault present (safe, but lost time), and cannot tell
   an arrhythmic beat from a surge.
 * The depth sensor looks beside the needle; in contact its reading is corrected by a fitted coupling, which is
   the largest source of contact-time estimation error.

@@ -1,5 +1,5 @@
 name = "thread_fault_vessel_too_close"
-description = "A vessel not on the first map shows up 30 um beside the second target during its insertion"
+description = "A 300 um vessel missing from the first map shows up 30 um beside the second target during its insertion"
 seed = 1
 duration_s = 22.0
 physics_dt_s = 0.0005

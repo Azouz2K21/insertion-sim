@@ -135,6 +135,34 @@ def fault_table(rows: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def fault_sweep_table(folders: list[Path]) -> tuple[str, dict]:
+    """Per fault scenario over its seeds: right outcome and name, detection and retract spread, failed checks."""
+    lines = ["| Scenario | Runs | Passing all criteria | Right outcome and fault named | Detection min / median / max (ms) | "
+             "Needle out after detection, max (ms) | Checks failed (runs) |", "|---" * 7 + "|"]
+    data = {}
+    for folder in folders:
+        rows = summaries(folder)
+        if not rows:
+            continue
+        crit = rows[0].get("criteria", {})
+        named = sum(s.get("outcome") == crit.get("outcome") and (s.get("fault") == crit.get("expected_fault", "")
+                                                                 or crit.get("expected_skip")) for s in rows)
+        det = sorted(1000 * s["metrics"]["detection_s"] for s in rows if s["metrics"].get("detection_s") is not None)
+        ret = [1000 * s["metrics"]["retract_s"] for s in rows if s["metrics"].get("retract_s") is not None]
+        failed = {}
+        for s in rows:
+            for key, ok in s.get("checks", {}).items():
+                if not ok:
+                    failed[key] = failed.get(key, 0) + 1
+        data[folder.name] = {"runs": len(rows), "passed": sum(bool(s["passed"]) for s in rows), "named": named,
+                             "detection_ms": det, "retract_max_ms": max(ret, default=None), "failed": failed}
+        spread = f"{det[0]:.0f} / {det[len(det) // 2]:.0f} / {det[-1]:.0f}" if det else "-"
+        lines.append(f"| {folder.name} | {len(rows)} | {data[folder.name]['passed']} | {named} | {spread} | "
+                     f"{fmt(max(ret, default=None), 0)} | "
+                     + (", ".join(f"{k} ({v})" for k, v in sorted(failed.items())) or "-") + " |")
+    return "\n".join(lines) + "\n", data
+
+
 def distribution_figure(sweeps: dict[str, list[dict]]):
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
     for name, rows in sweeps.items():
@@ -241,6 +269,10 @@ def report(args) -> dict:
                            for s in summaries(folder)])
         result["faults"] = rows
         md += ["## Faults (seed 1)", "", fault_table(rows)]
+    if args.fault_sweep:
+        table_md, data = fault_sweep_table(sorted(Path(args.fault_sweep).glob("thread_fault_*")))
+        result["fault_sweep"] = data
+        md += ["## Faults over seeds", "", table_md]
     (out / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
     (out / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8", newline="\n")
     return result
@@ -251,6 +283,7 @@ def main(argv=None) -> int:
     parser.add_argument("--run", help="run folder (summary.json, run.mcap) for the single-run table and plot")
     parser.add_argument("--sweep", action="append", help="NAME=FOLDER of a scenario sweep (one per compensation)")
     parser.add_argument("--faults", help="output folder holding thread_fault_* runs")
+    parser.add_argument("--fault-sweep", help="output folder holding thread_fault_* runs over many seeds")
     parser.add_argument("--out", default="results/thread")
     args = parser.parse_args(argv)
     report(args)

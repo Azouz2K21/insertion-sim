@@ -19,6 +19,10 @@ use sim::devices::Drive;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+/// A vessel missed by the first map and found during an insertion: half its length and its radius, um.
+const LATE_VESSEL_HALF_UM: f64 = 150.0;
+const LATE_VESSEL_RADIUS_UM: f64 = 12.0;
+
 /// The parts of `models/thread_robot.toml` the hardware models use.
 #[derive(Debug, Deserialize)]
 pub struct CellConfig {
@@ -438,9 +442,10 @@ impl Hardware {
                 FaultKind::VesselTooClose => {
                     let p = self.surface_point();
                     let x = p[0] + f.offset_um.unwrap_or(30.0);
+                    let (y0, y1) = (p[1] - LATE_VESSEL_HALF_UM, p[1] + LATE_VESSEL_HALF_UM);
                     self.patch.vessels.push(Vessel2 {
-                        points: vec![[x, p[1] - 800.0], [x, p[1] + 800.0]],
-                        radius: 12.0,
+                        points: vec![[x, y0], [x, y1]],
+                        radius: LATE_VESSEL_RADIUS_UM,
                     });
                     let map = self.patch.camera_map(
                         self.um_per_px,
@@ -451,7 +456,9 @@ impl Hardware {
                         &mut self.rng.patch,
                     );
                     self.maps.push(map);
-                    detail = format!("vessel at x {x:.1} um, y {:.1} um (tissue frame)", p[1]);
+                    detail = format!(
+                        "vessel from ({x:.1}, {y0:.1}) to ({x:.1}, {y1:.1}) um, radius {LATE_VESSEL_RADIUS_UM} um (tissue frame)"
+                    );
                 }
                 FaultKind::DepthDropout | FaultKind::LatencySpike | FaultKind::EncoderGlitch => {}
             }

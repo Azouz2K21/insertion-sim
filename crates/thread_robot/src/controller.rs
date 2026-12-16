@@ -486,7 +486,7 @@ impl Controller {
                     if !ready {
                         self.est.collect(stamp, y);
                     } else {
-                        let rel = if self.w_fit[1] > 0.0 { 0.4 } else { 0.6 };
+                        let rel = if self.w_fit[1] > 0.0 { 0.6 } else { 0.8 };
                         let bias = p.contact.then_some((p.bias, rel * p.bias.abs()));
                         if bias.is_some() && !self.punctured && self.state == State::Insert {
                             let u = (self.est.eval(stamp).value - p.tip_z).max(0.0);

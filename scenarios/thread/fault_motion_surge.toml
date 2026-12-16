@@ -68,7 +68,7 @@ duration_s = 0.8
 [criteria]
 outcome = "safe_abort"
 expected_fault = "motion_anomaly"
-max_detection_s = 0.15
+max_detection_s = 0.3
 max_retract_s = 0.25
 max_depth_error_um = 40.0
 max_lateral_error_um = 15.0

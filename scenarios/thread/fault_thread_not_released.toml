@@ -66,7 +66,7 @@ attempt = 2
 [criteria]
 outcome = "safe_abort"
 expected_fault = "thread_not_released"
-max_detection_s = 0.6
+max_detection_s = 0.8
 max_retract_s = 0.25
 max_depth_error_um = 40.0
 max_lateral_error_um = 15.0

@@ -36,10 +36,10 @@ def vessels(run, events) -> list:
     """True vessels (points, radius) in the tissue frame, um: the run's map plus any revealed during the run."""
     out = [(list(zip(v.u_px, v.v_px)), v.radius_px) for v in run.vessels]
     for e in events:
-        m = re.match(r"vessel at x (\S+) um, y (\S+) um", e.detail)
+        m = re.match(r"vessel from \((\S+), (\S+)\) to \((\S+), (\S+)\) um, radius (\S+) um", e.detail)
         if e.kind == "fault_start" and m:
-            x, y = float(m.group(1)), float(m.group(2))
-            out.append(([(x, y - 800.0), (x, y + 800.0)], 12.0))
+            x0, y0, x1, y1, r = (float(v) for v in m.groups())
+            out.append(([(x0, y0), (x1, y1)], r))
     return out
 
 
