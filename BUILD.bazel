@@ -2,6 +2,7 @@
 exports_files([
     "models/robot.toml",
     "proto/insertion/v1/hal.proto",
+    "proto/thread/v1/thread.proto",
 ])
 
 filegroup(

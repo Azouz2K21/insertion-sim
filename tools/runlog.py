@@ -11,6 +11,7 @@ from mcap.reader import make_reader
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "gen"))
 from insertion.v1 import hal_pb2 as pb  # noqa: E402
+from thread.v1 import thread_pb2 as tpb  # noqa: E402
 
 ROBOT_CHANNELS = ("/bus/command", "/bus/sensors")  # what a robot records; /run, /truth and /events are the sim's
 TYPES = {
@@ -19,6 +20,12 @@ TYPES = {
     "/bus/sensors": pb.SensorFrame,
     "/truth": pb.Truth,
     "/events": pb.Event,
+    "/thread/run": tpb.RunInfo,
+    "/thread/bus/command": tpb.Command,
+    "/thread/bus/sensors": tpb.SensorFrame,
+    "/thread/truth": tpb.Truth,
+    "/thread/events": tpb.Event,
+    "/thread/insertions": tpb.Insertion,
 }
 
 

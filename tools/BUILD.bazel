@@ -6,7 +6,10 @@ py_library(
         "*.py",
         "gen/**/*.py",
     ]),
-    data = ["//:proto/insertion/v1/hal.proto"] + glob(["live/**"]),
+    data = [
+        "//:proto/insertion/v1/hal.proto",
+        "//:proto/thread/v1/thread.proto",
+    ] + glob(["live/**"]),
     visibility = ["//tools/tests:__pkg__"],
     deps = [
         "@pip_deps//grpcio_tools",
