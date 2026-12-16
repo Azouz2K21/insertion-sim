@@ -170,8 +170,9 @@ const LEAD_S: f64 = 0.0035;
 const BRAKE: f64 = 1.5;
 /// Lateral speed below which a move has settled, um/s (the tissue's own lateral motion is a few hundred).
 const SETTLED_UM_S: f64 = 1000.0;
-/// Tissue relaxation time assumed before the first fit, s.
+/// Tissue relaxation time assumed before the first fit, and the range a fit may give, s.
 const TAU_PRIOR_S: f64 = 0.01;
+const TAU_RANGE_S: [f64; 2] = [0.004, 0.025];
 /// Force above which the needle is taken to touch the tissue, mN.
 const CONTACT_MN: f64 = 0.1;
 
@@ -490,7 +491,8 @@ impl Controller {
                     if !ready {
                         self.est.collect(stamp, y);
                     } else {
-                        let bias = p.contact.then_some(p.bias);
+                        let rel = if self.w_fit[1] > 0.0 { 0.4 } else { 0.6 };
+                        let bias = p.contact.then_some((p.bias, rel * p.bias.abs()));
                         if bias.is_some() && !self.punctured && self.state == State::Insert {
                             let u = (self.est.eval(stamp).value - p.tip_z).max(0.0);
                             let r = self.est.eval(stamp).value - y;
@@ -716,10 +718,10 @@ impl Controller {
                 self.dimple.push([u, udot, raw.force_mn]);
             }
         }
-        self.peak_force = self.peak_force.max(self.force);
+        self.peak_force = self.peak_force.max(raw.force_mn);
         let c = &self.cfg.controller;
         if self.peak_force > c.min_puncture_force_mn
-            && self.force < c.puncture_drop * self.peak_force
+            && raw.force_mn < c.puncture_drop * self.peak_force
         {
             self.punctured = true;
             self.u_est = self.dimple.last().map_or(0.0, |r| r[0]);
@@ -758,7 +760,7 @@ impl Controller {
             let x = chol.solve(&atb);
             if x[0] > 1.0 && x[0] < 100.0 {
                 self.k = x[0];
-                self.c_visc = x[1].clamp(0.002 * x[0], 0.1 * x[0]);
+                self.c_visc = x[1].clamp(TAU_RANGE_S[0] * x[0], TAU_RANGE_S[1] * x[0]);
             }
         }
     }

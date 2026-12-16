@@ -25,8 +25,6 @@ const PAIRS: [(usize, f64, bool); 5] = [
 ];
 /// Age of the model the consistency check compares each sample with, s.
 const CHECK_AGE_S: f64 = 0.25;
-/// In contact the dimple correction is uncertain by this fraction of itself.
-const CONTACT_BIAS_REL: f64 = 0.25;
 const SNAPSHOT_S: f64 = 0.05;
 
 /// The model at one time: offset, frequencies (rad/s) and rotating phasors.
@@ -384,19 +382,19 @@ impl Estimator {
         &mut self,
         t: f64,
         y: f64,
-        contact_bias: Option<f64>,
+        contact_bias: Option<(f64, f64)>,
         cfg: &crate::config::FaultConfig,
     ) -> bool {
         if self.model.is_none() {
             return false;
         }
         self.time_update(t);
-        let corrected = y + contact_bias.unwrap_or(0.0);
+        let (bias, bias_sd) = contact_bias.unwrap_or((0.0, 0.0));
+        let corrected = y + bias;
         let prior = self.eval(t).value;
         self.innovation = corrected - prior;
         {
-            let r = self.cfg.noise_um.powi(2)
-                + (CONTACT_BIAS_REL * contact_bias.unwrap_or(0.0)).powi(2);
+            let r = self.cfg.noise_um.powi(2) + bias_sd.powi(2);
             let mut h = V::zeros();
             h[OFF] = 1.0;
             for &(i, _, _) in &PAIRS {
@@ -421,7 +419,7 @@ impl Estimator {
         if t - old.t < CHECK_AGE_S * 0.8 {
             return false;
         }
-        let uncertainty = 0.3 * contact_bias.unwrap_or(0.0).abs();
+        let uncertainty = 1.2 * bias_sd;
         self.deviation = corrected - old.eval(t).value;
         let a = 1.0 - (-0.004f64 / 3.0).exp();
         if !self.armed(t) {
