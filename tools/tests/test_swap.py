@@ -23,7 +23,7 @@ def test_the_mock_runs_twice_the_same_passes_and_is_saved(tmp_path, monkeypatch,
     assert [s["name"] for s in res["steps"]] == [name for name, _ in live_mock.STEPS]
     assert all(c["failed_at_s"] is None for c in res["checks"])
     capsys.readouterr()
-    for name in ("result.json", "summary.json", "run.jsonl"):
+    for name in ("result.json", "summary.json"):
         assert (tmp_path / "results" / name).exists()
     assert swap.main(["--offline", "--no-open"]) == 0
     out = capsys.readouterr().out
@@ -54,6 +54,8 @@ def test_a_failed_check_or_another_hash_fails_the_run(tmp_path):
     assert "FAILED at 0.50 s" in text and text.endswith("FAIL")
     res = swap.result(1, folder, {"exit": 0, "outcome": "done", "hash": "aa"}, {"exit": 0, "hash": "bb"}, True)
     assert not res["deterministic"] and "MISMATCH" in swap.table(res)
+    write_log(folder / "repeat" / "run.jsonl", states[:2])
+    assert not swap.result(1, folder, {"exit": 0, "outcome": "done"}, {"exit": 0}, True)["deterministic"]
 
 
 def test_offline_without_saved_results_says_how_to_make_them(tmp_path, monkeypatch):

@@ -5,7 +5,7 @@
     python tools/swap.py --mock      the same on the dashboard's mock cell (tools/live_mock.py), no build
 
 Each run writes run.jsonl (`swap --log-jsonl`) and summary.json; the repeat goes into <folder>/repeat. The two runs
-must give the same hash (the summary's, else the log's sha256), the sequence must end done and no check may fail.
+must give the same summary hash and byte-identical logs, the sequence must end done and no check may fail.
 """
 
 import argparse
@@ -24,7 +24,7 @@ import live
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results" / "swap"
 MOCK = Path(__file__).resolve().with_name("live_mock.py")
-SAVED = ("result.json", "summary.json", "run.jsonl", "replay.gif", "replay.mp4")
+SAVED = ("result.json", "summary.json", "replay.gif", "replay.mp4")  # a few MB: the log stays in out/
 
 
 def build() -> None:
@@ -59,10 +59,10 @@ def run_once(cmd: list[str], seed: int, folder: Path) -> dict:
     return summary
 
 
-def run_hash(summary: dict, folder: Path) -> str:
-    """The run's hash: the one its summary reports, else the sha256 of its log."""
+def log_hash(folder: Path) -> str:
+    """sha256 of the run's JSON-lines log ("" without one)."""
     log = folder / "run.jsonl"
-    return summary.get("hash") or (hashlib.sha256(log.read_bytes()).hexdigest() if log.exists() else "")
+    return hashlib.sha256(log.read_bytes()).hexdigest() if log.exists() else ""
 
 
 def steps_of(summary: dict, hello: dict, states: list[dict]) -> list[dict]:
@@ -101,9 +101,11 @@ def result(seed: int, folder: Path, first: dict, repeat: dict, mock: bool) -> di
     res = {"seed": seed, "cell": "mock" if mock else "swap", "outcome": first.get("outcome", "unknown"),
            "stop_reason": first.get("stop_reason", ""), "sim_time_s": first.get("sim_time_s", states[-1]["t"]),
            "real_time_factor": first.get("real_time_factor"), "exit": first["exit"], "repeat_exit": repeat["exit"],
-           "hash": run_hash(first, folder), "hash_repeat": run_hash(repeat, folder / "repeat"),
+           "hash": first.get("hash", ""), "hash_repeat": repeat.get("hash", ""),
+           "log_sha256": log_hash(folder), "log_sha256_repeat": log_hash(folder / "repeat"),
            "steps": steps_of(first, hello, states), "checks": checks}
-    res["deterministic"] = bool(res["hash"]) and res["hash"] == res["hash_repeat"]
+    res["deterministic"] = (res["hash"] == res["hash_repeat"] and bool(res["log_sha256"])
+                            and res["log_sha256"] == res["log_sha256_repeat"])
     res["passed"] = (res["outcome"] == "done" and res["deterministic"] and res["exit"] == 0
                      and res["repeat_exit"] == 0 and all(c["failed_at_s"] is None for c in checks))
     return res
@@ -121,7 +123,8 @@ def table(res: dict) -> str:
     lines = [f"Battery swap, seed {res['seed']} ({res['cell']}): {res['outcome']}"
              f"{' (' + res['stop_reason'] + ')' if res.get('stop_reason') else ''}, {num(res['sim_time_s'], '{:.1f}')} s"
              f" sim{rtf}",
-             f"Determinism: {res['hash'][:12]} vs repeat {res['hash_repeat'][:12]}: "
+             f"Determinism: summary hash {res['hash'][:12] or '-'} vs repeat {res['hash_repeat'][:12] or '-'}, "
+             f"log sha256 {res['log_sha256'][:12]} vs repeat {res['log_sha256_repeat'][:12]}: "
              + ("same" if res["deterministic"] else "MISMATCH"), "",
              f"{'step':<20}{'start s':>9}{'end s':>9}{'took s':>9}{'timeout s':>11}"]
     for s in res["steps"]:
