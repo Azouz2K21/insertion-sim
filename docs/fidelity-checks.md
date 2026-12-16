@@ -11,7 +11,7 @@ Four checks of the physics under both cells, the insertion cell (`models/cell.xm
 
 Findings:
 - `seated_pull_n` and `final_side_load_n` of the insertion are not converged at the default 0.5 ms step. They are 6.63 N and 6.97 N at 0.5 ms, against 3.65 N and 6.19 N at 0.125 ms. Treat their absolute values with care; compare them only between runs at the same step.
-- The swap binary fixes its physics step at 0.5 ms (`DT` in `crates/swap/src/cell.rs`). A swap convergence run needs the physics loop in `period()` to take its step from the model, plus a `--physics-dt` option. That change is in a file this branch does not edit. `tools/fidelity.py --convergence` runs the swap part as soon as `swap --help` lists `--physics-dt`.
+- The swap binary takes `--physics-dt`; `tools/fidelity.py --convergence` runs the swap part with it.
 
 ## Running them
 
