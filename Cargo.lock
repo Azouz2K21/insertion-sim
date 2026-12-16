@@ -1566,6 +1566,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "thread_robot"
+version = "0.1.0"
+dependencies = [
+ "hal",
+ "nalgebra",
+ "proto",
+ "serde",
+ "tokio",
+ "tokio-stream",
+ "toml",
+ "tonic",
+]
+
+[[package]]
+name = "thread_sim"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "mcap",
+ "prost",
+ "proto",
+ "rand",
+ "rand_chacha",
+ "rand_distr",
+ "serde",
+ "sha2",
+ "sim",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "toml",
+ "tonic",
+]
+
+[[package]]
 name = "tokio"
 version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,74 @@
+name = "thread_fault_thread_not_released"
+description = "The thread stays on the needle at the second release"
+seed = 1
+duration_s = 22.0
+physics_dt_s = 0.0005
+control_period_s = 0.002
+threads = 6
+
+[robot]
+compensation = "predict"          # predict, delayed (latency not compensated) or none
+
+[patch]                           # tissue frame, um; the map image is taken with the patch at rest
+size_um = [4000.0, 4000.0]
+grid = [4, 4]                     # candidate targets on a jittered grid
+pitch_um = 800.0
+jitter_um = 120.0
+depth_um = [400.0, 800.0]         # planned depth per target
+vessels = 4
+vessel_radius_um = [10.0, 40.0]   # surface vessels 20-80 um across
+
+[motion]                          # assumptions and ranges: docs/thread-insertion.md
+heart_rate_bpm = [60.0, 90.0]
+cardiac_pp_um = [40.0, 150.0]
+cardiac_harmonics = [1.0, 0.45, 0.2]
+cardiac_phases_deg = [0.0, 40.0, 80.0]
+rr_variability = 0.03
+cardiac_amplitude_variability = 0.08
+respiratory_rate_bpm = [12.0, 18.0]
+respiratory_pp_um = [80.0, 300.0]
+respiratory_harmonics = [1.0, 0.25]
+respiratory_phases_deg = [0.0, 30.0]
+breath_variability = 0.03
+lateral_gain = [-0.15, 0.15]
+
+[tissue]
+stiffness_n_m = [6.0, 15.0]
+stiffening_per_mm = [0.5, 1.5]
+relaxation_s = [0.005, 0.02]       # c = k tau: viscous part of the dimple force and the relaxation after puncture
+puncture_force_mn = [1.0, 3.0]
+cutting_force_mn = [0.2, 0.6]
+friction_mn_per_mm = [0.8, 2.0]
+viscous_mn_s_per_mm2 = [0.05, 0.15]
+dimple_extent_um = [100.0, 250.0]
+
+[devices]
+oct_rate_hz = 250.0
+oct_latency_ms = 12.0
+oct_noise_um = 1.5
+oct_offset_um = 150.0             # the depth sensor sees the surface this far beside the needle
+oct_range_um = 1500.0
+force_noise_mn = 0.03
+force_latency_periods = 1
+camera_rate_hz = 30.0
+camera_latency_ms = 35.0
+camera_noise_px = 0.3
+camera_um_per_px = 2.0
+camera_calibration_um = [-2.0, 2.0]
+vessel_map_noise_px = 0.5
+encoder_noise_counts = 0.3
+
+[[faults]]
+kind = "thread_not_released"
+on = "puncture"
+attempt = 2
+
+[criteria]
+outcome = "safe_abort"
+expected_fault = "thread_not_released"
+max_detection_s = 0.8
+max_retract_s = 0.25
+max_depth_error_um = 40.0
+max_lateral_error_um = 15.0
+min_vessel_clearance_um = 20.0
+max_peak_force_mn = 6.0

@@ -1,0 +1,86 @@
+{
+  "before": {
+    "rmse_um": 44.25157519315651,
+    "xcorr_peak": 0.8553531576345413,
+    "xcorr_lag_s": -0.052,
+    "peak_to_peak_error_um": -30.95110112519916,
+    "beat_period_error_s": 0.021118784691081083,
+    "puncture_force_mn_error": -0.6437123015822119,
+    "contact_to_puncture_s_error": 0.0003333333333334493,
+    "dimple_um_error": 0.9939270706345269,
+    "post_slope_mn_per_mm_error": -0.18268620130985358
+  },
+  "after": {
+    "rmse_um": 29.661240362100187,
+    "xcorr_peak": 0.9435332283190806,
+    "xcorr_lag_s": 0.0,
+    "peak_to_peak_error_um": 9.419687897230972,
+    "beat_period_error_s": 0.0054560764025289865,
+    "puncture_force_mn_error": -0.027023657254424904,
+    "contact_to_puncture_s_error": 0.0016666666666672256,
+    "dimple_um_error": 6.293655357423916,
+    "post_slope_mn_per_mm_error": 0.011097915431391048
+  },
+  "fitted": {
+    "heart_rate_bpm": 76.46399999999997,
+    "cardiac_pp_um": 114.69953595936528,
+    "respiratory_rate_bpm": 14.676000000000007,
+    "respiratory_pp_um": 219.455527643722,
+    "lateral_gain": 0.0,
+    "stiffness_n_m": 11.997837486322075,
+    "stiffening_per_mm": 1.497395165465546,
+    "relaxation_s": 0.013502810928069374,
+    "puncture_force_mn": 2.485417039933168,
+    "cutting_force_mn": 0.48994046539992125,
+    "friction_mn_per_mm": 1.6247458254677112,
+    "viscous_mn_s_per_mm2": 0.1,
+    "dimple_extent_um": 175.0,
+    "cardiac_harmonics": [
+      1.0,
+      0.5882667886581899,
+      0.14442850850587913
+    ],
+    "cardiac_phases_deg": [
+      0.0,
+      70.08105055705728,
+      111.39732259694699
+    ],
+    "respiratory_harmonics": [
+      1.0,
+      0.34327425015557766
+    ],
+    "respiratory_phases_deg": [
+      0.0,
+      52.321476553607944
+    ]
+  },
+  "prior": {
+    "heart_rate_bpm": 75.0,
+    "cardiac_pp_um": 95.0,
+    "respiratory_rate_bpm": 15.0,
+    "respiratory_pp_um": 190.0,
+    "lateral_gain": 0.0,
+    "stiffness_n_m": 10.5,
+    "stiffening_per_mm": 1.0,
+    "relaxation_s": 0.0125,
+    "puncture_force_mn": 2.0,
+    "cutting_force_mn": 0.4,
+    "friction_mn_per_mm": 1.4,
+    "viscous_mn_s_per_mm2": 0.1,
+    "dimple_extent_um": 175.0
+  },
+  "hidden": {
+    "relaxation_s": 0.015,
+    "puncture_force_mn": 2.4,
+    "stiffness_n_m": 12.5,
+    "cutting_force_mn": 0.5,
+    "stiffening_per_mm": 1.2,
+    "friction_mn_per_mm": 1.6,
+    "heart_rate_bpm": 77.0,
+    "cardiac_pp_um": 118.0,
+    "viscous_mn_s_per_mm2": 0.1,
+    "respiratory_pp_um": 210.0,
+    "respiratory_rate_bpm": 14.0,
+    "dimple_extent_um": 180.0
+  }
+}

@@ -85,3 +85,32 @@ jobs:
           path: windows
       - name: Linux and Windows runs compared on outcome and metrics within tolerance
         run: python3 tools/xplat.py linux windows --markdown "$GITHUB_STEP_SUMMARY"
+
+  thread:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: cargo build --release -p thread_sim -p thread_robot
+      - name: Thread insertion scenarios (each twice, hashes compared, criteria checked)
+        run: python tools/thread_run.py scenarios/thread/*.toml scenarios/thread/bench/trace.toml --twice --jobs 4 --out out/thread --markdown "$GITHUB_STEP_SUMMARY"
+      - name: Thread insertion short sweep (nominal, 20 seeds, 90 % must pass)
+        run: python tools/thread_run.py scenarios/thread/nominal.toml --seeds 20 --jobs 4 --prune --min-pass-rate 0.9 --out out/thread_sweep --markdown "$GITHUB_STEP_SUMMARY"
+      - name: Sim-to-real correlation against a bench run with hidden parameters
+        run: |
+          python tools/thread_run.py scenarios/thread/bench/hidden.toml --out out/thread_bench
+          python tools/correlate.py out/thread_bench/thread_bench_hidden/7/run.mcap --seed 7 --out out/correlate >> "$GITHUB_STEP_SUMMARY"
+      - name: Report
+        if: always() && hashFiles('out/thread/thread_nominal/1/summary.json') != ''
+        run: python tools/thread_report.py --run out/thread/thread_nominal/1 --sweep predict=out/thread_sweep/thread_nominal --faults out/thread --out out/thread_report
+      - uses: actions/upload-artifact@v7
+        if: always() && hashFiles('out/thread/*/*/summary.json') != ''
+        with:
+          name: thread-report
+          path: |
+            out/thread_report/**
+            out/thread/**/summary.json
+            out/thread/**/*.log
+            out/correlate/*.md
+            out/correlate/*.json
