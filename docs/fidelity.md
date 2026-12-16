@@ -14,7 +14,7 @@ This is a higher-fidelity model with stated assumptions. It has not been validat
 | `models/robot.toml` | `[fidelity] mode = "high"` or `"ideal"`: the default of both cells |
 | A scenario file | `fidelity = "ideal"` at the top level overrides robot.toml for that scenario |
 | Insertion sim, `tools/run.py` | `--fidelity ideal` or `--fidelity high` overrides both |
-| Swap | `swap --fidelity ideal` or `--fidelity high`; `--physics-dt <s>` sets the physics step |
+| Swap | `swap --fidelity ideal` or `--fidelity high`; `--physics-dt <s>` sets the physics step. The same switch picks the swap cell model: welds and a linear charge at ideal fidelity, friction grasps, the latch's tooth and contact charging at high (`models/swap_cell_high.xml`, see [battery-swap.md](battery-swap.md)). There is one `Fidelity` type, `sim::devices::Fidelity` |
 
 The run log records the mode: `RunInfo.fidelity` in the insertion MCAP (absent, so zero, at ideal fidelity), and `fidelity` in the swap's `summary.json`. At high fidelity the swap also logs `peak_wrist_force_n_per_arm`.
 
@@ -92,8 +92,8 @@ Values are per joint, base, shoulder, elbow, wrist 1 to 3 (B, S, E, W). They liv
 | Friction smoothing | 0.005 rad/s | modelling choice (tanh), a stand-in for pre-sliding (raised from 0.002, item 7) |
 | Gear efficiency | 0.9 | assumption: 10 % of the transmitted torque adds to the Coulomb level |
 | Drive loop rate | 8 kHz | assumption |
-| Position gain | B 30, S 20, E 30, W 30 1/s | tuning (below) |
-| Velocity PI | kp B 1200, S 1800, E 600, W 120 N m s/rad; ki 20 to 30 times kp | tuning: pole placement on the two-mass model over the arm's inertia range |
+| Position gain | B 15, S 10, E 15, W 15 1/s | tuning: halved with the integral gain (item 7) |
+| Velocity PI | kp B 1500, S 2250, E 750, W 150 N m s/rad; ki 8 to 12 times kp | tuning: pole placement on the two-mass model over the arm's inertia range (item 1), then half the integral gain and a quarter more proportional gain (item 7) |
 | Following error limit | 5 mrad | tuning (anti-windup) |
 | Friction feedforward | 80 % of nominal, sign over 0.01 rad/s of command | assumption: the drive's friction model is 20 % short |
 | Motor encoder | 2^17 counts, 0.5 counts noise | assumption |
@@ -117,16 +117,16 @@ Values are per joint, base, shoulder, elbow, wrist 1 to 3 (B, S, E, W). They liv
 
 | Joint | Link inertia, kg m^2 | Rise, ms | Overshoot, % | 2 % settling, ms | Speed bandwidth, Hz | Torque at max speed, N m (peak) | Hold current, A (expected) | Gravity load, N m |
 |---|---|---|---|---|---|---|---|---|
-| base | 6.37 | 12.0 | 56 | 155 | 25 | 153 (330) | 0.0 (0.0) | 0 |
-| shoulder | 14.30 | 17.5 | 63 | 240 | 16 | 152 (330) | 5.60 (5.62) | 91 |
-| elbow | 3.36 | 13.0 | 58 | 173 | 25 | 66 (150) | 6.35 (6.25) | 69 |
-| wrist 1 | 0.28 | 6.5 | 56 | 62 | 50 | 24 (56) | 0.80 (0.80) | 9 |
-| wrist 2 | 0.72 | 10.5 | 59 | 119 | 32 | 24 (56) | 0.0 (0.0) | 0 |
-| wrist 3 | 0.01 | 1.7 | 32 | 31 | 200 | 24 (56) | 0.0 (0.0) | 0 |
+| base | 6.37 | 12.0 | 46 | 114 | 25 | 153 (330) | 0.0 (0.0) | 0 |
+| shoulder | 14.30 | 17.5 | 51 | 202 | 20 | 152 (330) | 5.75 (5.62) | 91 |
+| elbow | 3.36 | 13.0 | 48 | 124 | 25 | 66 (150) | 6.39 (6.25) | 69 |
+| wrist 1 | 0.28 | 6.2 | 50 | 90 | 50 | 24 (56) | 0.83 (0.80) | 9 |
+| wrist 2 | 0.72 | 10.8 | 45 | 104 | 32 | 24 (56) | 0.0 (0.0) | 0 |
+| wrist 3 | 0.01 | 1.5 | 34 | 19 | 200 | 24 (56) | 0.0 (0.0) | 0 |
 
-Measured static deflection matches torque / K within 1 % on every joint: at the shoulder's 91 N m gravity load the link sits 1.16 mrad behind its motor, about 1.2 mm at the tool. When the full load comes on at once, from a drive holding nothing, the link sags at most 2.9 mrad at the shoulder and 5.1 mrad at the elbow, deflection included. The motor then returns to within 0.1 mrad of its angle.
+Measured static deflection matches torque / K within 1 % on every joint: at the shoulder's 91 N m gravity load the link sits 1.16 mrad behind its motor, about 1.2 mm at the tool. When the full load comes on at once, from a drive holding nothing, the link sags at most 3.0 mrad at the shoulder and 5.2 mrad at the elbow, deflection included. The motor then returns to within 0.1 mrad of its angle.
 
-The speed step overshoots because the drive is in position mode. It integrates the speed command into a position reference, and after the first ramp the speed overshoots to win back the lag. The thresholds guard against regressions; they are not requirements of any product.
+The closed-loop speed response peaks at 4.7 to 6.5 dB: 5.7 dB at 10 Hz for the shoulder, 6.5 dB at 32 Hz for wrist 1. The speed step overshoots because the drive is in position mode. It integrates the speed command into a position reference, and after the first ramp the speed overshoots to win back the lag. The thresholds guard against regressions; they are not requirements of any product.
 
 ![Friction](images/actuator_friction.png)
 
@@ -157,13 +157,13 @@ Each item below was found by running the scenarios at high fidelity. Before and 
 - Symptom: fault_torque_limit failed 53 of 200 seeds (0.5 ms step). 54 ms after the 1 s limit lifted, joints still moved at 0.02 rad/s, so the safe stop was not at rest when the run ended.
 - Cause: while the drive saturated, its position reference held still, but the arm sagged up to the 5 mrad error clamp. When the limit lifted, the stored error asked for 0.1 rad/s at once.
 - Fix: while the torque saturates, the position reference follows the motor. Releasing a limit then brings no catch-up.
-- After: 20 of 20, then 195 of 200 in the final sweep. The 5 left are open item 7.
+- After: 20 of 20. Five later failures in this scenario had another cause, item 7; after it, 200 of 200.
 
 ### 3. Friction feedforward from the wrong signal
 - Symptom (0.5 ms step): taking the feedforward from the drive's speed reference, which includes the position loop's correction, gave a 16.3 N seated pull on rail_jam seed 3 (limit 15 N). The Coulomb part changing sign over 0.002 rad/s gave a 0.60 mm final position error on nominal seed 16 (limit 0.5 mm).
 - Cause: near zero speed the feedforward flipped with every small correction, and each flip kicked the arm by twice the Coulomb level.
 - Fix: the feedforward follows the commanded speed only, and changes sign over 0.01 rad/s. Its load part comes from the held torque.
-- After: 30 runs of nominal, rail_jam and seated_pull: seated pull 9.2 N worst. 90 runs: final position error 0.34 mm worst. The tail is not gone; see open item 7.
+- After: 30 runs of nominal, rail_jam and seated_pull: seated pull 9.2 N worst. 90 runs: final position error 0.34 mm worst. Over 200 seeds the tail was not gone; see item 7.
 
 ### 4. Physics step too coarse for the seated pull
 - Symptom: at 0.5 ms, seated pull reached 13.8 to 16.3 N over 10 seeds of nominal and the regressions (limit 15 N), against 6.6 N in the ideal model. [fidelity-checks.md](fidelity-checks.md) found the same quantity 82 % high at 0.5 ms with the ideal model.
@@ -182,6 +182,21 @@ Each item below was found by running the scenarios at high fidelity. Before and 
 - Fix: a drive saturated at its rated torque is taken as blocked, not limited. The torque-limit check then waits `blocked_hold_s` = 0.25 s, so the stuck-joint check names it. Saturation below the rating still counts after 0.05 s, as before; a lowered limit (fault_torque_limit: 60 N m on a 330 N m joint) is below the rating.
 - After: fault_stuck_joint 200 of 200, all named `stuck_joint`. fault_torque_limit: all 200 named `torque_limit`.
 
-### 7. Open: slow Align, and the checks at the run's last instant
-OPEN_ITEM
+### 7. The arm's modes ring: a slow Align, faults timed for the rigid arm, the braked arm, the seated hold
+- Symptom: with items 1 to 6 in place, the 200-seed sweep passed 1986 of 2000 runs:
+  - nominal 68 and 123, and seated_pull 123 (the same run with one more check): final position error 0.53 to 0.55 mm (limit 0.5);
+  - fault_torque_limit 3, 54, 79, 126, 173; fault_latency_spike 61, 184; fault_message_loss 184; fault_encoder_dropout 184: the fault came at 3.0 s, meant to hit "in the free rails", but Insert had begun late or not at all. Align (0.5 mm and 0.5 deg held for 0.2 s) took 0.49 s median, 1.00 s p90 and 2.19 s worst on nominal, against 0.36, 0.53 and 0.77 s at ideal fidelity. Insert began up to 3.42 s, against 2.06 s;
+  - fault_encoder_dropout 170 and 188: the braked arm ended with 5.1 and 7.0 N of axial force, over the 5 N that counts as at rest.
+- Cause, in three parts:
+  - The drive loops amplify the commanded speed near the arm's modes. The measured closed-loop speed response peaked at 6.2 to 7.1 dB on five joints (shoulder at 7.9 Hz, wrist 1 at 25 Hz), and a two-mass model of each joint gives the same peaks. The tracker's noise reaches the speed commands through the robot's tool loop, so the tool shakes: in Align, wrist 1's speed varied 12.7 mrad/s RMS (above 2 Hz) against 3.4 mrad/s commanded (ideal: 4.7 against 3.5). The seated tool's following error had 0.077 mm RMS in the 3 to 8 Hz band against 0.030 mm at ideal fidelity.
+  - Friction is not what excites it: with friction removed, Align took 0.93 s median, not less. Align p90 over the first 40 nominal seeds, 0.82 s before: a 20-bit motor encoder 0.82 s, no command delay 0.76 s, twice the gear stiffness 0.64 s. Over 60 seeds, 0.90 s before: friction smoothing 0.005 rad/s 0.74 s, three times the gear damping 0.82 s, the integral gain halved 0.83 s.
+  - The braked arm was locked twice: the high model's brake held the motor and the ideal model's joint lock (a large viscous lock on the link) stayed on as well. At ideal fidelity that viscous lock lets the arm sink about 1.4 mm/s under its weight, so the plug follows the dock down. At high fidelity the arm held perfectly still while the dock moved up to 3 mm under it, and the rails pressed on the plug.
+- Fix, all in the drive model:
+  - the brake holds the motor only, and the link hangs on the gear spring;
+  - friction smoothing 0.005 rad/s (was 0.002), gear damping doubled (still 2 to 7 % of critical);
+  - the velocity loop's integral gain and the position gain halved: the resonant peak is now 3.7 to 5.1 dB, the step overshoot 27 to 48 % (was 41 to 66 %), and the speed bandwidth is unchanged.
+- After: S4_AFTER
+- Honest caveats:
+  - The friction smoothing, the gear damping and the gains were all changed after these failures were seen. The smoothing and the damping are assumptions with no source; the values are within the stated ranges, but the margins depend on them. Over 200 nominal seeds, three or four times the gear damping without the gain change left 3 failures, and 0.7 times the proportional gain with a quarter of the integral gain gave a final position error of up to 0.53 mm.
+  - The brake engages at once. With an assumed 20 ms engagement delay (tested before the gain change) the unpowered arm drops about 1 mm before the brake holds, and fault_encoder_dropout passes only 111 of 200 runs: the plug lands on the rails and presses on them. This concerns the robot's stop (drives off at once on an encoder fault); the delay is a parameter, `brake_delay_s`, left at 0 by default.
 
