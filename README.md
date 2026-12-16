@@ -39,10 +39,19 @@ Setup, once:
  tools/ (Python): checks against the scenario criteria, plots, HTML report, seed sweeps, determinism hash, log → scenario
 ```
 
+![The cell: UR10e arm, gripper and payload entering the socket's rails](docs/images/cell.png)
+
+*The cell 4 s into a nominal run, the payload 119 mm into the socket's zero-clearance rails. Made with `python tools/stills.py results/nominal/1 --time 4.0 --out docs/images`.*
+
 - **Robot.** `crates/robot` and `crates/controller` reach hardware only through the `hal` traits (`crates/hal`): encoders, motor drives, force/torque sensor, socket tracker, diagnostics, a clock and the bus cycle. The controller is a pure `step(time, inputs) -> (command, status)`, with states Approach → Align → Insert → Done, or SafeStop.
+- **Motion.** Each cycle the controller turns the wanted plug-tip motion into six joint speeds with the arm's Jacobian (damped least squares, `crates/controller/src/kinematics.rs`). Each simulated drive then runs its own velocity loop to reach its joint's speed.
 - **Lockstep.** The sim owns time. Each 2 ms cycle the robot sends one command; the sim applies it, steps physics 4 × 0.5 ms and answers with one sensor frame stamped with sim time. The robot never reads the OS clock, so runs are repeatable and faster than real time.
 - **MuJoCo from Rust.** bindgen bindings, with all `unsafe` in `crates/sim/src/mujoco/`. Safe `Model` and `Data` types free themselves on `Drop`.
 - **Telemetry.** Every message is logged to MCAP (protobuf) with `log_time` = sim time.
+
+![The six joints and the axis each turns about](docs/images/arm-joints.png)
+
+*The six joints at the same moment, each with the axis it turns about (same command as above).*
 
 More: [docs/architecture.md](docs/architecture.md), and the scenario format in [docs/scenario-format.md](docs/scenario-format.md).
 
@@ -73,6 +82,14 @@ The coverage matrix lists scenarios × faults × outcomes. Each scenario expects
 | regressions/rail_jam | none | 200 | 200 | 0 | 0 |
 | regressions/seated_pull | none | 200 | 200 | 0 | 0 |
 
+![Sweep report: every scenario passes](docs/images/report.png)
+
+*The verdict table of the sweep report (`python tools/report.py out/final --sweep`, then `out/final/report.html`).*
+
+![Every metric of every run against its limit](docs/images/sweep-distributions.png)
+
+*Every run of the sweep as a dot, with its limit in red (`out/final/distributions.png` from the same command). Fault runs end far from the seat by design: they stop safely before seating.*
+
 Nominal insertion, 200 seeds. The seeds randomise rail friction, socket offset (±2 mm), socket yaw (±1°) and motion phase.
 
 | Metric | Median | p95 | Max | Limit |
@@ -84,6 +101,10 @@ Nominal insertion, 200 seeds. The seeds randomise rail friction, socket offset (
 | Tracking error against the moving socket, RMS (mm) | 0.17 | 0.19 | 0.21 | 1.0 |
 | Tracking error, max (mm) | 0.54 | 0.78 | 0.87 | 2.0 |
 | Pull on the seated plug (N) | 4.1 | 7.9 | 9.9 | 15 |
+
+![Stuck joint: detected, backed out, held still](docs/images/stuck-joint.png)
+
+*A stuck elbow joint at 3.0 s: the robot names the fault, enters SafeStop, backs out until the force is gone and holds still. Last frame of `results/fault_stuck_joint/1/replay.gif`.*
 
 Fault detection, from fault start to the first SafeStop command. 0 ms means caught in the same 2 ms cycle.
 
