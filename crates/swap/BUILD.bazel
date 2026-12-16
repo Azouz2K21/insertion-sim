@@ -1,0 +1,2 @@
+# Cargo builds and tests the swap crate (CI runs it); Bazel only needs its manifest for crate_universe.
+exports_files(["Cargo.toml"])
