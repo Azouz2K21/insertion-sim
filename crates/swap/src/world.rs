@@ -115,6 +115,7 @@ pub struct World {
     bay_seat: usize,
     cat: Vec<Cat>,
     pad_friction: [f64; 2],
+    free_damping: [[f64; JOINTS]; 2],
     /// Charger contact geom of each rack slot (NONE in the ideal cell).
     charger: [usize; 2],
     button_joint: [usize; 2],
@@ -131,6 +132,16 @@ fn find_or_none(model: &Model, kind: Obj, name: &str) -> usize {
 }
 
 impl World {
+    /// Physics step, s.
+    pub fn dt(&self) -> f64 {
+        self.model.timestep()
+    }
+
+    /// Change the physics step, s.
+    pub fn set_dt(&mut self, dt: f64) {
+        self.model.set_timestep(dt);
+    }
+
     /// Load the cell at its reference pose.
     pub fn load(path: &Path) -> Result<World, String> {
         let model = Model::from_xml(path)?;
@@ -211,6 +222,7 @@ impl World {
             button,
             cat,
             pad_friction: [0.0; 2],
+            free_damping: [[0.0; JOINTS]; 2],
             data: Data::new(&model),
             model,
         };
@@ -426,10 +438,31 @@ impl World {
         }
     }
 
+    /// Hand an arm's rotor inertia to actuator models (armature off) and give its free joints their gear damping.
+    pub fn use_actuators(&mut self, arm: usize, damping: [f64; JOINTS]) {
+        for (j, &dof) in self.arms[arm].dof.iter().enumerate() {
+            self.model.dof_armature_mut()[dof] = 0.0;
+            self.model.dof_damping_mut()[dof] = damping[j];
+        }
+        self.free_damping[arm] = damping;
+    }
+
     /// Lock an arm joint with a large viscous torque (a seized gear) or free it.
     pub fn set_joint_locked(&mut self, arm: usize, joint: usize, locked: bool) {
         let dof = self.arms[arm].dof[joint];
-        self.model.dof_damping_mut()[dof] = if locked { 1.0e5 } else { 0.0 };
+        self.model.dof_damping_mut()[dof] = if locked {
+            1.0e5
+        } else {
+            self.free_damping[arm][joint]
+        };
+    }
+
+    /// Wrench the wrist passes to an arm's tool (gripper and what it holds): force then torque in the tool frame.
+    pub fn wrist_wrench(&mut self, arm: usize) -> [f64; 6] {
+        let b = self.arms[arm].tool;
+        let point: [f64; 3] = self.data.xpos()[3 * b..3 * b + 3].try_into().unwrap();
+        let rot: [f64; 9] = self.data.xmat()[9 * b..9 * b + 9].try_into().unwrap();
+        self.data.body_wrench(&self.model, b, point, rot)
     }
 
     /// Scale the friction of an arm's finger pads (1 is the model's value).

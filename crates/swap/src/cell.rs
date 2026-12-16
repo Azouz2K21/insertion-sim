@@ -1,8 +1,8 @@
 //! The battery swap: both arms, grippers, latches, charge, flight and the eight-step sequence, one control period at a time.
 
-use crate::arm::{ArmCtl, Gripper, Kinematics, RobotToml, Tuning, JOINTS, OPEN_M};
+use crate::arm::{ArmCtl, Gripper, Kinematics, RobotToml, Sensors, Tuning, JOINTS, OPEN_M};
 use crate::charge::{self, Charge};
-use crate::fidelity::Fidelity;
+use crate::fidelity::{CellModel, Fidelity};
 use crate::flight::{self, Flight};
 use crate::frames::{error, shifted};
 use crate::grip::Watch;
@@ -13,11 +13,8 @@ use nalgebra::{Isometry3, Translation3, Vector3};
 use sim::rng::{SeededRng, Stream};
 use std::path::Path;
 
-/// Physics step, s.
-pub const DT: f64 = 0.0005;
-/// Control period, s (four physics steps).
+/// Control period, s (a whole number of physics steps).
 pub const PERIOD: f64 = 0.002;
-const STEPS_PER_PERIOD: usize = 4;
 /// State of charge of the battery that arrives in the drone and of the one waiting in the rack, %.
 pub const SOC_START: [f64; 2] = [18.0, 100.0];
 /// Hover time after the climb, s.
@@ -50,6 +47,8 @@ const JOINT_NAMES: [&str; JOINTS] = [
 pub struct Params {
     /// Device model fidelity, fixed for a run; robot.toml's when None.
     pub fidelity: Option<Fidelity>,
+    /// Physics step, s, fixed for a run; the fidelity's when None.
+    pub physics_dt_s: Option<f64>,
     /// Scales every arm speed.
     pub speed_scale: f64,
     /// TCP pose error to twist, 1/s.
@@ -167,6 +166,7 @@ impl Default for Params {
     fn default() -> Params {
         Params {
             fidelity: None,
+            physics_dt_s: None,
             speed_scale: 1.0,
             tip_gain_per_s: 8.0,
             grip_force_n: 40.0,
@@ -524,16 +524,22 @@ impl Swap {
                 .ok_or(format!("arm {arm}: no joint angles reach {home}"))?;
             world.set_arm(arm, &qs[arm], OPEN_M);
         }
+        let dt = params
+            .physics_dt_s
+            .unwrap_or_else(|| robot.fidelity.physics_dt(fidelity, world.dt()));
+        let steps = sim::devices::steps_per_period(PERIOD, dt)?;
+        world.set_dt(dt);
         let arms = [A, B].map(|arm| {
             let kin = Kinematics::new(&robot.arm, world.base(arm));
-            ArmCtl::new(
-                kin,
-                &robot.drives,
-                &qs[arm],
-                world.holding(arm),
-                tuning(&params),
-            )
+            let sensors = Sensors::new(&robot, fidelity, seed, arm, steps);
+            let tuning = tuning(&params);
+            ArmCtl::new(kin, &robot, &qs[arm], world.holding(arm), tuning, sensors)
         });
+        for (arm, ctl) in arms.iter().enumerate() {
+            if ctl.sensors.modelled() {
+                world.use_actuators(arm, ctl.link_damping());
+            }
+        }
         let (seq, events) = Sequencer::start(plan(), 0.0);
         let grip = Gripper {
             closing: false,
@@ -963,7 +969,7 @@ impl Swap {
 
     fn stopped(&mut self, why: &str) {
         for arm in [A, B] {
-            let q = self.world.q(arm);
+            let q = self.arms[arm].sensors.joints(&self.world.q(arm));
             self.arms[arm].hold_here(&q);
         }
         self.note(format!("safe stop: {why}"), Level::Error);
@@ -979,7 +985,7 @@ impl Swap {
     /// One control period: controllers, four physics steps, latches, charge, checks and the sequence.
     pub fn period(&mut self) {
         for arm in [A, B] {
-            let q = self.world.q(arm);
+            let q = self.arms[arm].sensors.joints(&self.world.q(arm));
             self.arms[arm].update(self.t, &q, PERIOD);
         }
         if let Some(f) = &self.flight {
@@ -997,14 +1003,15 @@ impl Swap {
             self.thrust = f.thrusts(self.t, &state, &rotors);
         }
         let mut contacts = Contacts::default();
-        for _ in 0..STEPS_PER_PERIOD {
+        let (dt, steps) = (self.world.dt(), self.arms[A].sensors.steps());
+        for step in 0..steps {
             let mut input = Inputs {
                 thrust: self.thrust,
                 ..Inputs::default()
             };
             for arm in [A, B] {
-                let qd = self.world.qd(arm);
-                input.torque[arm] = self.arms[arm].torques(&qd, DT);
+                let (q, qd) = (self.world.q(arm), self.world.qd(arm));
+                input.torque[arm] = self.arms[arm].torques(step, &q, &qd, dt);
                 let q = self.world.fingers(arm);
                 input.finger[arm] = q.map(|q| self.grippers[arm].force(q));
             }
@@ -1014,6 +1021,13 @@ impl Swap {
             contacts = merge(contacts, c);
         }
         self.contacts = contacts;
+        for arm in [A, B] {
+            if self.arms[arm].sensors.modelled() {
+                let w = self.world.wrist_wrench(arm);
+                let now_ns = (self.n + 1) * (PERIOD * 1e9).round() as u64;
+                self.arms[arm].sensors.sense_wrench(now_ns, w);
+            }
+        }
         self.n += 1;
         self.t = self.n as f64 * PERIOD;
         self.after_period();

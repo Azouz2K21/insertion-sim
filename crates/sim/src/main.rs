@@ -25,6 +25,9 @@ struct Args {
     /// Folder with cell.xml and robot.toml.
     #[arg(long, default_value_os_t = default_models())]
     models: PathBuf,
+    /// Device model fidelity, ideal or high; overrides the scenario and robot.toml.
+    #[arg(long)]
+    fidelity: Option<sim::devices::Fidelity>,
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -47,6 +50,7 @@ async fn run(args: Args) -> Result<(), String> {
         models: args.models,
         seed,
         out: args.out,
+        fidelity: args.fidelity,
     };
     let hardware = Hardware::new(setup)?;
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, args.port));

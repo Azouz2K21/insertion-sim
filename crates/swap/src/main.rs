@@ -28,12 +28,15 @@ struct Args {
     /// Sim seconds per wall second in --live (0.1 to 10).
     #[arg(long, default_value_t = 1.0)]
     speed: f64,
+    /// Model fidelity, ideal or high: joint drives, sensors and the cell model (default: models/robot.toml, else high).
+    #[arg(long)]
+    fidelity: Option<swap::fidelity::Fidelity>,
+    /// Physics step, s; a whole fraction of the 2 ms control period (default: 0.5 ms at ideal fidelity, 0.25 ms at high).
+    #[arg(long)]
+    physics_dt: Option<f64>,
     /// Change a setting of a batch run, e.g. --set speed_scale=1.5 (repeatable; clamped to its range).
     #[arg(long = "set", value_name = "NAME=VALUE")]
     set: Vec<String>,
-    /// Model fidelity, ideal or high (default: models/robot.toml, else high).
-    #[arg(long)]
-    fidelity: Option<swap::fidelity::Fidelity>,
 }
 
 /// Default settings with each NAME=VALUE applied; a clamped value is reported on stderr.
@@ -62,6 +65,7 @@ fn main() -> ExitCode {
     let params = match settings(&args.set) {
         Ok(p) => Params {
             fidelity: args.fidelity,
+            physics_dt_s: args.physics_dt,
             ..p
         },
         Err(e) => {

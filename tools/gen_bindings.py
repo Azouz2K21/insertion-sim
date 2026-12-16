@@ -10,6 +10,7 @@ OUT = REPO / "crates" / "sim" / "src" / "mujoco" / "ffi.rs"
 FUNCTIONS = [
     "mj_loadXML", "mj_deleteModel", "mj_makeData", "mj_deleteData", "mj_resetDataKeyframe", "mj_forward", "mj_step",
     "mj_kinematics", "mj_name2id", "mj_applyFT", "mj_objectVelocity", "mj_contactForce", "mj_versionString",
+    "mj_rnePostConstraint",
 ]
 TYPES = ["mjModel", "mjData", "mjContact", "mjtObj"]
 

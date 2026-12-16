@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class PortPool:
     """Hands out ports in 8300-8399 that nothing else is bound to."""
 
-    def __init__(self, first=8300):
-        self.ports = list(range(max(first, 8300), 8400))
+    def __init__(self, first=8300, last=8399):
+        self.ports = list(range(max(first, 8300), min(last, 8399) + 1))
         self.used = set()
         self.lock = threading.Lock()
 
@@ -33,7 +33,7 @@ class PortPool:
                 if port not in self.used and is_free(port):
                     self.used.add(port)
                     return port
-        raise RuntimeError("no free port in 8300-8399")
+        raise RuntimeError(f"no free port in {self.ports[0]}-{self.ports[-1]}")
 
     def release(self, port: int) -> None:
         with self.lock:
@@ -73,8 +73,9 @@ def run_once(scenario: Path, seed: int, mcap: Path, args, port: int) -> dict:
     mcap.parent.mkdir(parents=True, exist_ok=True)
     log = open(mcap.with_suffix(".log"), "w")
     start = time.monotonic()
+    fidelity = ["--fidelity", args.fidelity] if args.fidelity else []
     sim = subprocess.Popen(binary(args.bin_dir, "sim") + ["--scenario", str(scenario), "--seed", str(seed),
-                                                          "--port", str(port), "--out", str(mcap)],
+                                                          "--port", str(port), "--out", str(mcap)] + fidelity,
                            stdout=log, stderr=subprocess.STDOUT)
     robot = None
     try:
@@ -107,6 +108,7 @@ def run_scenario(scenario: Path, seed: int, args, pool: PortPool) -> dict:
         summary["sim_time_s"] = max(r.log_time for r in records) / 1e9
         summary["real_time_factor"] = summary["sim_time_s"] / summary["wall_time_s"]
         summary["hash"] = dethash.digest_records(records)
+        summary["fidelity"] = "high" if runlog.by_channel(records, "/run")[0].fidelity else "ideal"
         summary.update(check.evaluate(records, spec.get("criteria", {})))
         ok = summary["passed"] and summary["sim_exit"] == 0 and summary["robot_exit"] == 0
         if args.twice:
@@ -152,13 +154,16 @@ def main(argv=None) -> int:
     parser.add_argument("--markdown", type=Path, help="append the results table to this file")
     parser.add_argument("--first-port", type=int, default=8300,
                         help="lowest port to use, so runs from several worktrees can share 8300-8399")
+    parser.add_argument("--last-port", type=int, default=8399, help="highest port to use")
+    parser.add_argument("--fidelity", choices=["ideal", "high"],
+                        help="device model fidelity for every run (default: the scenario's, else models/robot.toml)")
     args = parser.parse_args(argv)
     jobs = []
     for scenario in args.scenarios:
         with open(scenario, "rb") as f:
             base = tomllib.load(f).get("seed", 0)
         jobs += [(scenario, base + i) for i in range(args.seeds)]
-    pool = PortPool(args.first_port)
+    pool = PortPool(args.first_port, args.last_port)
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
         summaries = list(executor.map(lambda job: run_scenario(*job, args, pool), jobs))
     table = markdown(summaries)

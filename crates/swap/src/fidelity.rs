@@ -1,39 +1,17 @@
-//! The fidelity switch, `--fidelity` or `[fidelity] mode` in robot.toml: the same name, values and default as `sim::devices::Fidelity`.
+//! The fidelity switch, `--fidelity` or `[fidelity] mode` in robot.toml: the joint drives' `sim::devices::Fidelity`, which also picks the cell model.
 
 use serde::Deserialize;
+pub use sim::devices::Fidelity;
 
-/// How much of the cell is modelled.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Fidelity {
-    /// Welds hold grasps and the latch, charge rises linearly in a slot (the original model).
-    Ideal,
-    /// Friction-only grasps, the latch held by its tooth, charging through contacts on a CC-CV curve.
-    #[default]
-    High,
+/// The swap cell model of a fidelity.
+pub trait CellModel {
+    /// Welds and a linear charge at ideal fidelity; friction grasps, the latch's tooth and contact charging at high.
+    fn model(self) -> &'static str;
 }
 
-impl std::str::FromStr for Fidelity {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Fidelity, String> {
-        match s {
-            "ideal" => Ok(Fidelity::Ideal),
-            "high" => Ok(Fidelity::High),
-            _ => Err(format!("fidelity must be ideal or high, not {s}")),
-        }
-    }
-}
-
-impl Fidelity {
-    pub fn name(self) -> &'static str {
-        match self {
-            Fidelity::Ideal => "ideal",
-            Fidelity::High => "high",
-        }
-    }
-
+impl CellModel for Fidelity {
     /// The cell model of this fidelity, relative to the models folder.
-    pub fn model(self) -> &'static str {
+    fn model(self) -> &'static str {
         match self {
             Fidelity::Ideal => "swap_cell.xml",
             Fidelity::High => "swap_cell_high.xml",

@@ -1,7 +1,9 @@
 //! The simulated hardware: physics, devices and faults stepped in lockstep with the bus, logged to MCAP.
 
 use crate::cell::{Cell, Sine};
-use crate::devices::{Drive, Encoder, ForceTorque, Tracker};
+use crate::devices::{
+    ActuatorsConfig, Encoder, Fidelity, FidelityConfig, ForceTorque, JointDrive, Tracker,
+};
 use crate::faults::{Effects, FaultSchedule};
 use crate::geometry::{mat_mul, norm, rpy_to_mat, Pose};
 use crate::mujoco;
@@ -19,6 +21,8 @@ use std::time::Instant;
 pub struct RobotConfig {
     pub encoders: EncodersConfig,
     pub drives: DrivesConfig,
+    pub fidelity: FidelityConfig,
+    pub actuators: ActuatorsConfig,
 }
 
 /// Encoder resolution.
@@ -44,6 +48,8 @@ pub struct Setup {
     pub models: PathBuf,
     pub seed: u64,
     pub out: PathBuf,
+    /// Overrides the scenario's and robot.toml's fidelity.
+    pub fidelity: Option<Fidelity>,
 }
 
 /// Counts of a finished run.
@@ -59,7 +65,9 @@ pub struct RunStats {
 /// The hardware of one run.
 pub struct Hardware {
     cell: Cell,
-    drives: Vec<Drive>,
+    fidelity: Fidelity,
+    timing: FidelityConfig,
+    drives: Vec<JointDrive>,
     encoders: Vec<Encoder>,
     ft: ForceTorque,
     tracker: Tracker,
@@ -67,6 +75,8 @@ pub struct Hardware {
     rng_encoders: SeededRng,
     rng_ft: SeededRng,
     rng_tracker: SeededRng,
+    rng_motor: SeededRng,
+    rng_timing: SeededRng,
     log: Telemetry,
     period: u64,
     period_ns: u64,
@@ -74,6 +84,8 @@ pub struct Hardware {
     dt: f64,
     end_ns: u64,
     velocity: [f64; 6],
+    /// Velocity the drives run on until this period's command takes effect.
+    applied: [f64; 6],
     enabled: bool,
     applied_seq: u64,
     started: Option<Instant>,
@@ -91,7 +103,10 @@ impl Hardware {
             .map_err(|e| format!("robot.toml: {e}"))?;
         let robot: RobotConfig =
             toml::from_str(&robot_text).map_err(|e| format!("robot.toml: {e}"))?;
-        let mut cell = Cell::load(&setup.models.join("cell.xml"), s.physics_dt_s)?;
+        let fidelity = setup.fidelity.or(s.fidelity).unwrap_or(robot.fidelity.mode);
+        let dt = robot.fidelity.physics_dt(fidelity, s.physics_dt_s);
+        let steps = crate::devices::steps_per_period(s.control_period_s, dt)?;
+        let mut cell = Cell::load(&setup.models.join("cell.xml"), dt)?;
         if let Some(q) = s.start.joint_positions_rad {
             cell.set_arm(&q);
         }
@@ -124,7 +139,13 @@ impl Hardware {
         cell.set_socket(rest, motion);
         cell.set_debris(s.socket.debris);
         let hold = cell.holding_torque();
-        let d = &robot.drives;
+        let q0 = cell.q();
+        let drives: Vec<JointDrive> = (0..6)
+            .map(|j| JointDrive::new(fidelity, j, &robot.drives, &robot.actuators, q0[j], hold[j]))
+            .collect();
+        if fidelity == Fidelity::High {
+            cell.use_actuators(std::array::from_fn(|j| drives[j].link_damping()));
+        }
         let period_ns = ns(s.control_period_s);
         let dev = &s.devices;
         let mut log = Telemetry::create(&setup.out)?;
@@ -132,24 +153,21 @@ impl Hardware {
             scenario: s.name.clone(),
             scenario_sha256: format!("{:x}", Sha256::digest(setup.scenario_text.as_bytes())),
             seed: setup.seed,
-            physics_dt_s: s.physics_dt_s,
+            physics_dt_s: dt,
             control_period_s: s.control_period_s,
             sim_version: env!("CARGO_PKG_VERSION").into(),
             mujoco_version: mujoco::version(),
             seat_depth_m: cell.seat_depth(),
+            fidelity: match fidelity {
+                Fidelity::Ideal => proto::v1::Fidelity::Ideal,
+                Fidelity::High => proto::v1::Fidelity::High,
+            } as i32,
         };
         log.write(Topic::Run, 0, &info)?;
         Ok(Hardware {
-            drives: (0..6)
-                .map(|j| {
-                    Drive::new(
-                        d.velocity_kp[j],
-                        d.velocity_ki[j],
-                        d.rated_torque_nm[j],
-                        hold[j],
-                    )
-                })
-                .collect(),
+            fidelity,
+            timing: robot.fidelity,
+            drives,
             encoders: (0..6)
                 .map(|_| Encoder::new(robot.encoders.counts_per_rev, dev.encoder_noise_counts))
                 .collect(),
@@ -166,13 +184,16 @@ impl Hardware {
             rng_encoders: SeededRng::new(setup.seed, Stream::Encoders),
             rng_ft: SeededRng::new(setup.seed, Stream::ForceTorque),
             rng_tracker: SeededRng::new(setup.seed, Stream::Tracker),
+            rng_motor: SeededRng::new(setup.seed, Stream::MotorEncoders),
+            rng_timing: SeededRng::new(setup.seed, Stream::Timing),
             log,
             period: 0,
             period_ns,
-            steps: s.steps_per_period(),
-            dt: s.physics_dt_s,
+            steps: steps as u32,
+            dt,
             end_ns: ns(s.duration_s),
             velocity: [0.0; 6],
+            applied: [0.0; 6],
             enabled: true,
             applied_seq: 0,
             started: None,
@@ -241,7 +262,7 @@ impl Hardware {
                 frame_lost: false,
                 applied_command_seq: self.applied_seq,
                 encoders,
-                drives: self.drives.iter().map(Drive::status).collect(),
+                drives: self.drives.iter().map(JointDrive::status).collect(),
                 wrench: Some(self.ft.reading(now, fx.ft_delay_ns)),
                 target: Some(self.tracker.reading(now, fx.tracker_delay_ns)),
             }
@@ -253,16 +274,35 @@ impl Hardware {
     }
 
     fn run_period(&mut self, fx: &Effects) {
+        // A brake locks the link at ideal fidelity; at high fidelity it holds the motor and the link hangs on the gear.
+        let link_braked = !self.enabled && self.fidelity == Fidelity::Ideal;
         for (j, drive) in self.drives.iter_mut().enumerate() {
             drive.start_period(self.enabled);
             self.cell
-                .set_joint_locked(j, !self.enabled || fx.stuck_joint[j]);
+                .set_joint_locked(j, link_braked || fx.stuck_joint[j]);
         }
+        // The command takes effect a seeded number of whole physics steps into the period (none at ideal fidelity).
+        let delay = self.timing.draw_delay(
+            self.fidelity,
+            self.dt,
+            self.steps as usize,
+            &mut self.rng_timing,
+        );
         for s in 0..self.steps {
+            if s as usize == delay {
+                self.applied = self.velocity;
+            }
             let step = self.period * u64::from(self.steps) + u64::from(s);
-            let qd = self.cell.qd();
+            let (q, qd) = (self.cell.q(), self.cell.qd());
             let torque = std::array::from_fn(|j| {
-                self.drives[j].update(self.velocity[j], qd[j], self.dt, fx.torque_limit_nm[j])
+                self.drives[j].torque(
+                    self.applied[j],
+                    q[j],
+                    qd[j],
+                    self.dt,
+                    fx.torque_limit_nm[j],
+                    &mut self.rng_motor,
+                )
             });
             self.cell.step(step as f64 * self.dt, &torque);
         }
@@ -325,6 +365,7 @@ mod tests {
             models: default_models(),
             seed: 1,
             out: dir.join("run.mcap"),
+            fidelity: None,
         };
         Hardware::new(setup).unwrap()
     }
@@ -438,6 +479,7 @@ mod tests {
                 models: default_models(),
                 seed,
                 out,
+                fidelity: None,
             })
             .unwrap()
             .cell

@@ -1,8 +1,8 @@
 //! A whole run in one process: the sequence to its end, the MCAP log and `summary.json`.
 
-use crate::cell::{arm_name, Level, Limits, Note, Params, Swap, DT, PERIOD};
+use crate::cell::{arm_name, Level, Limits, Note, Params, Swap, PERIOD};
 use crate::charge;
-use crate::fidelity::Fidelity;
+use crate::fidelity::{CellModel, Fidelity};
 use crate::log::{num, nums, object, text, Log};
 use crate::stream;
 use crate::world::{A, B};
@@ -92,6 +92,11 @@ pub fn state_json(s: &mut Swap) -> String {
         ("err_mm", nums(&err, 3)),
     ];
     if s.fidelity == Fidelity::High {
+        let force = [A, B].map(|a| {
+            let w = &s.arms[a].sensors.wrench;
+            (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt()
+        });
+        fields.push(("wrist_force_n", nums(&force, 2)));
         fields.push(("slip_mm", nums(&s.grip.map(|g| g.slip_m * 1000.0), 3)));
         fields.push(("pad_n", nums(&c.pad_normal_n, 1)));
         fields.push(("charge_a", nums(&s.charge.map(|c| c.current_a), 2)));
@@ -160,7 +165,7 @@ pub fn run(
     let mut info = vec![
         ("model", text(&format!("models/{}", swap.fidelity.model()))),
         ("seed", seed.to_string()),
-        ("physics_dt_s", num(DT, 6)),
+        ("physics_dt_s", num(swap.world.dt(), 6)),
         ("control_period_s", num(PERIOD, 6)),
         (
             "steps",
@@ -322,6 +327,7 @@ fn summary_json(s: &mut Swap, seed: u64, hash: &str, wall_s: f64) -> String {
     let slot_error = (w.body(w.battery[0]).translation.vector - slot).norm();
     let m = &s.metrics;
     let name = |k: usize| format!("battery_{}", k + 1);
+    let wrist = [A, B].map(|a| s.arms[a].sensors.peak_force_n);
     let mut metrics = vec![
         (
             "peak_button_force_n",
@@ -383,6 +389,7 @@ fn summary_json(s: &mut Swap, seed: u64, hash: &str, wall_s: f64) -> String {
         ("min_manipulability_per_arm", nums(&m.min_manipulability, 4)),
     ];
     if s.fidelity == Fidelity::High {
+        metrics.push(("peak_wrist_force_n_per_arm", nums(&wrist, 2)));
         metrics.extend(high_metrics(s));
     }
     let metrics = object(&metrics);
@@ -402,7 +409,7 @@ fn summary_json(s: &mut Swap, seed: u64, hash: &str, wall_s: f64) -> String {
         ("sim_time_s", num(s.t, 3)),
         ("wall_time_s", num(wall_s, 2)),
         ("real_time_factor", num(rtf, 1)),
-        ("physics_dt_s", num(DT, 6)),
+        ("physics_dt_s", num(s.world.dt(), 6)),
         ("control_period_s", num(PERIOD, 6)),
         ("params", params_json(&s.params)),
         ("steps", format!("[{}]", steps.join(","))),

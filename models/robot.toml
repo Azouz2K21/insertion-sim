@@ -50,13 +50,14 @@ frozen_hold_s = 0.02             # encoder counts unchanged this long while the 
 moving_rad_s = 0.02              # a joint counts as commanded to move above this speed
 stuck_lag_rad = 0.003            # following error (leaky, see stuck_leak_s) that means a stuck joint; healthy joints stay under 0.7 mrad
 stuck_leak_s = 0.5
-ft_free_limit_n = 20.0           # contact force allowed with the tip far from the socket; the approach accelerating the 6.33 kg tool reads 13 N
+ft_free_limit_n = 25.0           # contact force allowed with the tip far from the socket; the approach accelerating the 6.33 kg tool reads up to 15 N with rigid joints, 21 N with flexible ones
 ft_plausible_n = 250.0           # no real contact can exceed this: the controller aborts at 100 N
 contact_clearance_m = 0.01       # the tip is far from the socket beyond this distance from the bore
 ft_hold_s = 0.01
 ft_max_age_s = 0.01              # normal age 2 ms (1 period)
 tracker_max_age_s = 0.04         # normal age up to 20 ms (5 periods plus the 10 ms tracker period)
-torque_hold_s = 0.05             # saturation this long; a stuck joint saturates its drive too, and its following error names it first
+torque_hold_s = 0.05             # saturation below the rated torque this long: the drive cannot deliver
+blocked_hold_s = 0.25            # saturation at the rated torque this long: a blocked joint, left this long to the following-error check (stuck_joint)
 loss_window = 50                 # cycles
 loss_tolerated = 2               # lost frames or commands tolerated per window
 
@@ -71,3 +72,39 @@ flange_to_tip_quat_wxyz = [1.0, 0.0, 0.0, 0.0]
 payload_mass_kg = 4.15
 sensed_mass_kg = 6.33                                   # everything beyond the F/T sensor: gripper, fingers, payload
 sensed_com_m = [0.0003, 0.0013, 0.2189]                 # its centre of mass in the sensor frame (the sensor frame is the flange frame)
+
+[fidelity]
+mode = "high"                    # "ideal": the PI drives above on the true joint speed, rigid joints (the original model); "high": [actuators] below
+physics_dt_s = 0.00025           # physics step at high fidelity (the scenario's or model's step when smaller); ideal keeps the scenario's step
+command_delay_s = [0.0005, 0.001]  # a new velocity command takes effect 0.5 to 1.0 ms (whole physics steps, seeded) into its period: bus transfer plus drive cycle
+swap_encoder_noise_counts = 1.0  # swap cell sensors: the nominal insertion scenario's values
+swap_ft_noise_n = 0.5
+swap_ft_latency_periods = 1
+
+# High-fidelity joint actuators, base to wrist; output side unless named motor. Source or assumption of each value in docs/fidelity.md.
+[actuators]
+gear_ratio = [101.0, 101.0, 101.0, 101.0, 101.0, 101.0]                       # assumption: the ratio widely reported for these joints; not in the datasheet
+rotor_inertia_kg_m2 = [9.0e-5, 9.0e-5, 4.5e-5, 1.6e-5, 1.6e-5, 1.6e-5]       # assumption: rotor plus wave generator, motor side; 0.92, 0.46, 0.16 kg m^2 at the output
+torque_constant_nm_a = [0.16, 0.16, 0.11, 0.11, 0.11, 0.11]                 # assumption: no-load speed 1.4 times the datasheet maximum joint speed at 48 V
+resistance_ohm = [1.5, 1.5, 2.2, 6.0, 6.0, 6.0]                             # assumption: the peak torque holds up to half the maximum joint speed
+bus_voltage_v = 48.0                                                        # assumption: a 48 V joint supply
+current_time_constant_s = 0.0001                                           # assumption: closed current loop near 1.6 kHz
+stiffness_nm_rad = [7.8e4, 7.8e4, 3.4e4, 1.1e4, 1.1e4, 1.1e4]              # assumption: mid-load (K2) catalogue stiffness of harmonic drives of these torque classes
+gear_damping_nm_s_rad = [100.0, 100.0, 50.0, 4.0, 4.0, 4.0]                # assumption: 2 to 7 % of critical for each link on its gear spring (wrist 3: 17 %)
+coulomb_nm = [9.0, 9.0, 5.0, 1.8, 1.8, 1.8]                                 # assumption: about 3 % of the rated torque
+breakaway_nm = [11.7, 11.7, 6.5, 2.3, 2.3, 2.3]                             # assumption: 1.3 times Coulomb at rest (Stribeck peak)
+stribeck_speed_rad_s = 0.02                                                # assumption
+viscous_nm_s_rad = [8.0, 8.0, 4.0, 1.0, 1.0, 1.0]                           # assumption
+friction_smoothing_rad_s = 0.005                                           # friction builds up over this speed (tanh), a smooth stand-in for pre-sliding: no stick state
+efficiency = 0.9                                                           # assumption: 10 % of the transmitted torque adds to the Coulomb friction
+control_rate_hz = 8000.0                                                   # drive position and velocity loops; the current loop is the lag above
+position_gain_per_s = [15.0, 10.0, 15.0, 15.0, 15.0, 15.0]                   # 1/s; with ki below, the closed loop's resonant peak is 4 to 6 dB (was 6 to 8)
+velocity_kp = [1500.0, 2250.0, 750.0, 150.0, 150.0, 150.0]                     # N m per rad/s at the output
+velocity_ki = [12000.0, 18000.0, 6000.0, 1800.0, 1800.0, 1800.0]                # N m per rad: 8 to 12 times kp
+following_limit_rad = 0.005                                                # position error kept at most; while the torque saturates the reference follows the motor (anti-windup)
+friction_feedforward = 0.8                                                 # friction feedforward from the commanded speed; assumption: the drive's friction model is 20 % short of the joint's
+feedforward_smoothing_rad_s = 0.01                                         # the feedforward's Coulomb part changes sign over this commanded speed
+speed_filter_hz = 2000.0                                                   # first-order filter on the encoder difference speed
+motor_counts_per_rev = 131072                                              # assumption: 17-bit motor encoder
+motor_encoder_noise_counts = 0.5                                           # assumption: interpolation noise, standard deviation
+brake_delay_s = 0.0                                                        # the motor's holding brake engages this long after the drive turns off; 0: at once (optimistic)

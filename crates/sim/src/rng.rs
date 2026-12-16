@@ -11,6 +11,10 @@ pub enum Stream {
     Encoders = 1,
     ForceTorque = 2,
     Tracker = 3,
+    MotorEncoders = 4,
+    Timing = 5,
+    ArmA = 6,
+    ArmB = 7,
 }
 
 /// A deterministic random stream.
@@ -29,6 +33,11 @@ impl SeededRng {
     /// Standard normal sample.
     pub fn gaussian(&mut self) -> f64 {
         self.inner.sample(StandardNormal)
+    }
+
+    /// Uniform whole number in [lo, hi].
+    pub fn integer(&mut self, [lo, hi]: [u32; 2]) -> u32 {
+        self.inner.random_range(lo..=hi.max(lo))
     }
 
     /// Uniform sample in [lo, hi).

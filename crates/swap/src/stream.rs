@@ -1,7 +1,7 @@
 //! JSON lines of the live protocol: hello, state and event; `--live` prints them, `--log-jsonl` writes them.
 
 use crate::cell::{Fault, Level, Note, Swap, PARAM_SPECS};
-use crate::fidelity::Fidelity;
+use crate::fidelity::{CellModel, Fidelity};
 use crate::log::{num, nums, object, text};
 use crate::world::{A, B};
 

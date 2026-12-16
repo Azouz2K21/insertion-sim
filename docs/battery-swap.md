@@ -6,7 +6,7 @@ Two UR10e arms share one MuJoCo cell and swap the battery of a small quadcopter:
 - arm B takes out the depleted battery, puts it on charge and slides in a charged one;
 - the drone then takes off on its own rotor thrust.
 
-It reuses the insertion project's drive model (`crates/sim/src/devices/drive.rs`) and its Jacobian kinematics (`crates/controller/src/kinematics.rs`). Everything runs in one Rust process, `crates/swap`: deterministic, seeded, with a fixed time step and faster than real time.
+It reuses the insertion project's joint drive models (`crates/sim/src/devices/`, at the fidelity chosen in [fidelity.md](fidelity.md)) and its Jacobian kinematics (`crates/controller/src/kinematics.rs`). Everything runs in one Rust process, `crates/swap`: deterministic, seeded, with a fixed time step and faster than real time.
 
 The drone is our own generic design, with no real brand:
 
@@ -63,10 +63,10 @@ Times are from the seed 1 runs above (sim seconds), high fidelity first. Arm mov
 | 1 | pick_drone | Arm A comes down over the drone's carry fin (high) or along its tail handle (ideal), squeezes it and lifts | drone held and 4 cm up | 20 s | 0.0 to 10.1 s | 0.0 to 10.5 s |
 | 2 | carry_to_swap | Arm A carries the drone to the swap station and holds it there | drone within 3 mm of the station | 20 s | 10.1 to 16.6 s | 10.5 to 17.1 s |
 | 3 | remove_battery | Arm B presses the latch button 4 mm, so the tooth drops below the lip (high: at 2.5 mm of travel; ideal: past 3 mm), grips the battery and slides it 150 mm out along the rails | latch free, battery held and out of the bay | 30 s | 16.6 to 39.1 s | 17.1 to 39.5 s |
-| 4 | place_depleted | Arm B lowers the depleted battery into rack slot 1, onto its charger contacts, and lets go | battery within 3 mm of the slot, at rest | 25 s | 39.1 to 48.8 s | 39.5 to 49.2 s |
-| 5 | take_charged | Arm B grips the charged battery in slot 2 and lifts it | battery 3 cm above its slot | 25 s | 48.8 to 54.9 s | 49.2 to 55.3 s |
-| 6 | insert_battery | Arm B lines the battery up with the bay and slides it in at 30 mm/s. The lip's chamfer pushes the button down; at full seat the spring snaps the tooth up into the notch and the latch engages ("tick") | latch engaged, battery seated within 1.5 mm | 30 s | 54.9 to 78.0 s | 55.3 to 78.4 s |
-| 7 | move_to_pad | Arm A sets the drone on the pad 0.5 mm above it, lets go and backs away | drone released and standing on the pad | 30 s | 78.0 to 99.0 s | 78.4 to 100.7 s |
+| 4 | place_depleted | Arm B lowers the depleted battery into rack slot 1, onto its charger contacts, and lets go | battery within 3 mm of the slot, at rest | 25 s | 39.1 to 48.7 s | 39.5 to 49.2 s |
+| 5 | take_charged | Arm B grips the charged battery in slot 2 and lifts it | battery 3 cm above its slot | 25 s | 48.7 to 54.9 s | 49.2 to 55.3 s |
+| 6 | insert_battery | Arm B lines the battery up with the bay and slides it in at 30 mm/s. The lip's chamfer pushes the button down; at full seat the spring snaps the tooth up into the notch and the latch engages ("tick") | latch engaged, battery seated within 1.5 mm | 30 s | 54.9 to 77.9 s | 55.3 to 78.4 s |
+| 7 | move_to_pad | Arm A sets the drone on the pad 0.5 mm above it, lets go and backs away | drone released and standing on the pad | 30 s | 77.9 to 99.0 s | 78.4 to 100.7 s |
 | 8 | takeoff | Four rotor thrusts lift the drone 1 m over 3 s, then it hovers for 2 s | 0.95 m or more above the pad | 20 s | 99.0 to 104.0 s | 100.7 to 105.7 s |
 
 ![Latch close-up: pressed, riding under the lip, ticked into the notch](images/swap_latch.png)
@@ -85,16 +85,16 @@ Limits and their one-line reasons are in `models/swap_checks.toml`. The values a
 |---|---|---|---|---|
 | steps_in_order | all 8, each within its timeout | 8 steps in 104.0 s | 8 steps in 105.7 s | otherwise the swap did not happen |
 | charged_battery_latched | battery 2 in the bay, latched | battery_2, latched | battery_2, latched | the drone must leave with the charged battery |
-| depleted_in_rack | within 3 mm of slot 1 | 0.98 mm | 0.29 mm | it must rest in the slot to charge |
-| peak_button_force_n | 30 N | 18.05 N | 24.5 N | a thumb-sized latch button whose spring gives 10 N at full travel |
-| peak_drone_contact_n | 120 N | 50.07 N | 54.7 N | largest single contact on the 2 kg drone: 40 N per finger plus handling, well under an assumed 300 N for the frame |
+| depleted_in_rack | within 3 mm of slot 1 | 1.04 mm | 0.29 mm | it must rest in the slot to charge |
+| peak_button_force_n | 30 N | 17.02 N | 24.5 N | a thumb-sized latch button whose spring gives 10 N at full travel |
+| peak_drone_contact_n | 120 N | 51.66 N | 54.7 N | largest single contact on the 2 kg drone: 40 N per finger plus handling, well under an assumed 300 N for the frame |
 | arm_contacts | 0 | 0 | 0 | the arms share only the swap station and must never touch |
 | drone_drops | 0 | 0 | 0 | any free fall before the pad is a drop |
-| release_gap_mm | 5 mm | 0.58 mm | 0.46 mm | a placement on the pad, not a drop |
+| release_gap_mm | 5 mm | 0.41 mm | 0.46 mm | a placement on the pad, not a drop |
 | lift_m | 0.5 m | 1.0 m | 1.0 m | the drone must climb on its own thrust (target 1 m) |
-| max_tracking_error_mm | 10 mm | 0.60 mm | 0.54 mm | more than that means a collision or a stuck joint, not a planned motion |
-| max_following_error_mrad | 10 mrad | 1.61 mrad | 2.51 mrad | a joint more than 10 mrad behind its integrated velocity command is stuck or blocked |
-| deterministic | equal hashes | `b312d0b9ee2e` twice | `2921cdb7cbc6` twice | same seed, same log, bit for bit |
+| max_tracking_error_mm | 10 mm | 1.20 mm | 0.54 mm | more than that means a collision or a stuck joint, not a planned motion |
+| max_following_error_mrad | 10 mrad | 1.95 mrad | 2.51 mrad | a joint more than 10 mrad behind its integrated velocity command is stuck or blocked |
+| deterministic | equal hashes | `4c0d57c2c84e` twice | `2921cdb7cbc6` twice | same seed, same log, bit for bit |
 
 The run also stops itself the moment one of these limits is broken: tracking error, joint following error, button force, drone contact force, an arm touching the other, or a drop. It logs an error event first ("check ... failed"), then "safe stop: ...".
 
@@ -102,15 +102,17 @@ Seeds 2 to 20 shift the drone's arrival pose by up to 3 mm and 1 degree. At high
 
 | Check | Limit | Median | Worst of 20 |
 |---|---|---|---|
-| peak_button_force_n | 30 N | 18.05 N | 18.05 N |
-| peak_drone_contact_n | 120 N | 50.07 N | 50.17 N |
-| max_tracking_error_mm | 10 mm | 0.59 mm | 0.59 mm |
-| max_following_error_mrad | 10 mrad | 1.61 mrad | 1.61 mrad |
-| release_gap_mm | 5 mm | 0.58 mm | 0.58 mm |
-| depleted_in_rack | 3 mm | 0.96 mm | 0.98 mm |
+| peak_button_force_n | 30 N | 17.08 N | 19.40 N |
+| peak_drone_contact_n | 120 N | 51.34 N | 57.93 N |
+| max_tracking_error_mm | 10 mm | 1.21 mm | 1.22 mm |
+| max_following_error_mrad | 10 mrad | 1.95 mrad | 1.95 mrad |
+| release_gap_mm | 5 mm | 0.41 mm | 0.41 mm |
+| depleted_in_rack | 3 mm | 1.04 mm | 1.04 mm |
 | lift_m | at least 0.5 m | 1.0 m | 1.0 m |
 
-Speed: the high cell runs about 104 s of sim time in 7 to 10 s of wall time, 10 to 15 times faster than real time on the development PC (Windows, release build); the ideal cell about 19 times. The physics step is 0.5 ms and the control period 2 ms.
+The tracking error is larger at high fidelity because the arms' joints are flexible and their drives lag (see [fidelity.md](fidelity.md)); it stays far from the 10 mm limit.
+
+Speed: the high cell runs about 105 s of sim time in 27 s of wall time, 3.9 times faster than real time on the development PC (Windows, release build), at a 0.25 ms physics step; at 0.5 ms (`--physics-dt 0.0005`) 7.1 times. The ideal cell runs at a 0.5 ms step, about 19 times. The control period is 2 ms.
 
 ## The physical model (high fidelity)
 
@@ -138,9 +140,9 @@ Seeds 1 to 20 (worst of the 20):
 
 | Object | Largest slip | Least friction margin, carried |
 |---|---|---|
-| drone | 1.02 mm | 3.37 |
-| battery 1 | 0.52 mm | 4.24 |
-| battery 2 | 0.59 mm | 2.33 |
+| drone | 1.08 mm | 2.05 |
+| battery 1 | 0.55 mm | 4.72 |
+| battery 2 | 0.63 mm | 3.36 |
 
 The slip is not friction giving way: it comes during arm moves and grows with their speed (seed 1 at half speed: 0.55 mm on the drone). A bench with a 2 kg box held 1 m from a turning axis shows the cause: the box drifts outwards by 1.1 mm over a turn at 0.5 rad/s and by 0.28 mm at 0.25 rad/s, the same with 20 or 200 noslip iterations, impratio 1 or 10, a 0.25 ms step or Euler. It is how MuJoCo's velocity-level friction integrates in a turning frame. RK4 removes it but cannot run the stiff finger dampers. Real pads have no such drift; here it stays under 1.1 mm against the 10 mm that counts as a drop.
 
@@ -176,14 +178,14 @@ The slip is not friction giving way: it comes during arm moves and grows with th
 
 | Part | Simulated | Simplified |
 |---|---|---|
-| Arms | Two UR10e chains from the insertion cell. Each arm has its own base pose. Joint torques come from the insertion project's PI drive model, with its torque limits. TCP motions are minimum-jerk straight lines. Joint velocities come from damped least squares on the reused Jacobian. | No motor or encoder faults from the insertion HAL; the controller runs in-process at 500 Hz, not over the network. |
+| Arms | Two UR10e chains from the insertion cell. Each arm has its own base pose. Joint torques come from the insertion project's drive models ([fidelity.md](fidelity.md)). High: a motor, current loop and voltage limit behind a flexible gear with friction, the drive's loops on a motor encoder, and a seeded command delay; the controllers read 2^20-count joint encoders with 1 count of noise, and each wrist has a force/torque sensor model (0.5 N noise, one period of latency), logged but not used by the controllers. Ideal: the original PI drive on true joint states. TCP motions are minimum-jerk straight lines. Joint velocities come from damped least squares on the reused Jacobian. | No motor or encoder faults from the insertion HAL; the controller runs in-process at 500 Hz, not over the network. |
 | Grippers | Two slide fingers per arm. Each finger pushes with the grip force (40 N) and its damping limits the speed. The pads touch the object through real MuJoCo contacts. High: only pad friction holds the object, and slips and drops are physics. | High: the pads are rigid boxes with a soft contact, not deforming rubber; held objects drift up to about 1 mm per carry (see above). Ideal: once both pads touch and the fingers have stopped for 40 ms, a weld holds the object; opening the hand drops the weld. |
 | Battery bay | The battery slides on two rails between the bay walls, up to a stop. All of these are real contacts. | The battery is one rigid box; it has no connector pins. |
 | Latch button | A slide joint with a spring (1000 N/m, 4 mm preload) and 6 mm of travel. The tooth touches the drone's lip and its chamfer; arm B's nub presses the pad. The lip pushing the button down on the way in, and the snap back up, are physics. High: the tooth alone holds the battery, and latched or free is read from its position. | High: the tooth has 1 mm of play in the notch, with no preload spring behind the battery. Ideal: a weld holds the battery; it lets go when the button is pressed past 3 mm and engages after the button has ridden under the lip, the battery is within 1.5 mm of its seat and the button is back up within 0.5 mm. |
 | Charge | Each battery has a state of charge (18 % and 100 % at the start). High: current flows only through pressed contacts, on a CC-CV curve. | High: an open-circuit voltage curve and one resistance, no temperature, balancing or ageing; time compressed (36 times at 1 %/s). Ideal: a number that rises 1 %/s while the battery rests in a slot. |
 | Flight | Four rotor forces, plus a yaw torque from rotor drag. They are applied with `xfrc_applied`, so force sensors would see them. They come from a PD position controller with a tilt limit and a 4 by 4 allocation about the drone's centre of mass. Each rotor gives at most 15 N; the drone weighs about 20 N. | No rotor dynamics, airflow or ground effect; thrust follows its command at once. |
 | Collisions | Arm A against arm B, both arms against the stations and the drone, the drone against everything: all real contacts. Contact forces are summed per geom pair. | Rotor discs are visual only. |
-| Randomness | One seed per run: the drone's arrival offset (up to 3 mm in x and y, 1 degree in yaw). | No sensor noise. |
+| Randomness | One seed per run: the drone's arrival offset (up to 3 mm in x and y, 1 degree in yaw). At high fidelity the same seed also drives each arm's encoder noise, force/torque noise and command delay. | No sensor noise at ideal fidelity. |
 
 ## Live mode
 
@@ -255,4 +257,4 @@ The unsafe MuJoCo calls stay in `crates/sim/src/mujoco/`. That module gained saf
 - The hash is equal between runs on one build and platform. It is not compared across Linux and Windows; CI checks each platform's two runs against each other.
 - The ideal cell keeps its takeoff pad pose, where arm A's wrist passes its singularity (manipulability near 0 on the path the run takes). The high cell turns the pad 45 degrees: least manipulability 0.092 for arm A and 0.17 for arm B along the whole run. The test `every_station_pose_is_reachable_away_from_singularities` follows each arm's path in the high cell and keeps it above 0.02.
 - Arm B grips the depleted battery right at the press pose, so its nub holds that button down (about 4 mm) all the way to the rack. The button springs back up when arm B lets go.
-- At high fidelity the latch and grasps were tuned and checked at the 0.5 ms step. Seed 1 also finishes all eight steps at 0.25 ms (the drive fidelity's step), with a drone contact peak of 68.8 N, a button peak of 17.8 N and slips within 0.06 mm of the 0.5 ms run; check the seed sweep again after changing the step.
+- The latch and grasps were tuned at a 0.5 ms step with the original drives. High fidelity now runs them at 0.25 ms on the flexible drives, and all 20 seeds pass every check. The drone's least friction margin is 2.05 (3.37 before the flexible drives); the grip-force experiments under "Grasps by friction" are from the earlier model. Check the seed sweep again after changing the step.
