@@ -1,6 +1,8 @@
 //! A whole run in one process: the sequence to its end, the MCAP log and `summary.json`.
 
 use crate::cell::{arm_name, Level, Limits, Note, Params, Swap, PERIOD};
+use crate::charge;
+use crate::fidelity::{CellModel, Fidelity};
 use crate::log::{num, nums, object, text, Log};
 use crate::stream;
 use crate::world::{A, B};
@@ -38,6 +40,7 @@ pub fn limits(models: &Path) -> Result<Limits, String> {
     };
     Ok(Limits {
         tracking_m: get("max_tracking_error_mm")? / 1000.0,
+        following_rad: get("max_following_error_mrad")? / 1000.0,
         button_n: get("peak_button_force_n")?,
         drone_contact_n: get("peak_drone_contact_n")?,
         release_gap_m: get("release_gap_mm")? / 1000.0,
@@ -68,13 +71,9 @@ pub fn note_json(n: &Note) -> String {
 
 /// Compact state record of the log.
 pub fn state_json(s: &mut Swap) -> String {
+    let latched = s.latched();
+    let grasp = s.grasps();
     let w = &mut s.world;
-    let latched = [w.active(w.latch[0]), w.active(w.latch[1])];
-    let grasp = [
-        w.active(w.grasp_a),
-        w.active(w.grasp_b[0]),
-        w.active(w.grasp_b[1]),
-    ];
     let travel = [w.button_travel(0) * 1000.0, w.button_travel(1) * 1000.0];
     let err = [A, B].map(|a| s.arms[a].tracking_error(&w.q(a)) * 1000.0);
     let c = &s.contacts;
@@ -92,12 +91,16 @@ pub fn state_json(s: &mut Swap) -> String {
         ("grip_n", nums(&c.grip_n, 1)),
         ("err_mm", nums(&err, 3)),
     ];
-    if s.arms[A].sensors.modelled() {
+    if s.fidelity == Fidelity::High {
         let force = [A, B].map(|a| {
             let w = &s.arms[a].sensors.wrench;
             (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt()
         });
         fields.push(("wrist_force_n", nums(&force, 2)));
+        fields.push(("slip_mm", nums(&s.grip.map(|g| g.slip_m * 1000.0), 3)));
+        fields.push(("pad_n", nums(&c.pad_normal_n, 1)));
+        fields.push(("charge_a", nums(&s.charge.map(|c| c.current_a), 2)));
+        fields.push(("charger_n", nums(&c.charger_n, 2)));
     }
     object(&fields)
 }
@@ -160,7 +163,7 @@ pub fn run(
         l.line(&stream::hello(&swap))?;
     }
     let mut info = vec![
-        ("model", text("models/swap_cell.xml")),
+        ("model", text(&format!("models/{}", swap.fidelity.model()))),
         ("seed", seed.to_string()),
         ("physics_dt_s", num(swap.world.dt(), 6)),
         ("control_period_s", num(PERIOD, 6)),
@@ -180,7 +183,7 @@ pub fn run(
         ("params", params_json(&params)),
     ];
     // Ideal runs keep the log they wrote before the fidelity switch existed.
-    if swap.arms[A].sensors.modelled() {
+    if swap.fidelity == Fidelity::High {
         info.push(("fidelity", text("high")));
     }
     log.write(0, 0, &object(&info))?;
@@ -237,32 +240,94 @@ pub fn params_json(p: &Params) -> String {
     ])
 }
 
+/// Grip, latch and charge metrics of a high-fidelity run.
+fn high_metrics(s: &Swap) -> Vec<(&'static str, String)> {
+    let m = &s.metrics;
+    let objects = ["drone", "battery_1", "battery_2"];
+    let per_object = |v: [f64; 3], scale: f64, digits: usize| {
+        let fields: Vec<(&str, String)> = objects
+            .iter()
+            .zip(v)
+            .map(|(&o, x)| (o, num(x * scale, digits)))
+            .collect();
+        object(&fields)
+    };
+    let opt = |v: Option<f64>| v.map_or("null".into(), |x| num(x, 2));
+    let charge = |k: usize| {
+        object(&[
+            ("start_s", opt(m.charge_start_s[k])),
+            ("soc_pct", num(s.soc[k], 2)),
+            ("current_a", num(s.charge[k].current_a, 2)),
+            ("peak_current_a", num(m.peak_charge_a[k], 2)),
+            ("cv_phase", s.charge[k].cv.to_string()),
+        ])
+    };
+    vec![
+        ("max_slip_mm", per_object(m.max_slip_m, 1000.0, 3)),
+        ("min_grip_margin", per_object(m.min_grip_margin, 1.0, 2)),
+        (
+            "latch_release_n",
+            format!(
+                "[{},{}]",
+                opt(m.latch_release_n[0]),
+                opt(m.latch_release_n[1])
+            ),
+        ),
+        (
+            "latch_engage_n",
+            format!(
+                "[{},{}]",
+                opt(m.latch_engage_n[0]),
+                opt(m.latch_engage_n[1])
+            ),
+        ),
+        (
+            "charge",
+            object(&[("battery_1", charge(0)), ("battery_2", charge(1))]),
+        ),
+        (
+            "charge_model",
+            object(&[
+                ("capacity_ah", num(charge::CAPACITY_AH, 2)),
+                ("cc_rate_c", num(charge::C_RATE, 2)),
+                ("cv_volts", num(charge::CELLS * charge::CV_CELL_V, 2)),
+                (
+                    "time_compression",
+                    num(charge::speedup(s.params.charge_rate_pct_s), 1),
+                ),
+                ("contact_min_n", num(charge::CONTACT_N, 2)),
+            ]),
+        ),
+    ]
+}
+
 fn summary_json(s: &mut Swap, seed: u64, hash: &str, wall_s: f64) -> String {
     let steps: Vec<String> = s
         .seq
         .steps
         .iter()
         .zip(&s.seq.records)
-        .map(|(step, r)| {
+        .enumerate()
+        .map(|(i, (step, r))| {
             object(&[
                 ("name", text(step.name)),
                 ("start_s", num(r.start_s, 3)),
                 ("end_s", r.end_s.map_or("null".into(), |e| num(e, 3))),
-                ("timeout_s", num(step.timeout_s, 1)),
+                ("timeout_s", num(s.seq.timeout(i), 1)),
             ])
         })
         .collect();
+    let latched = s.latched();
+    let depleted_held = s.holds_battery(0);
     let w = &mut s.world;
     let in_drone: Vec<usize> = (0..2)
-        .filter(|&k| w.active(w.latch[k]) && w.seat_error(k) < crate::latch::SEAT_TOLERANCE)
+        .filter(|&k| latched[k] && w.seat_error(k) < crate::latch::SEAT_TOLERANCE)
         .collect();
     let slot = w.site("slot_1").expect("slot_1").translation.vector;
     let slot_error = (w.body(w.battery[0]).translation.vector - slot).norm();
-    let depleted_held = w.active(w.grasp_b[0]);
     let m = &s.metrics;
     let name = |k: usize| format!("battery_{}", k + 1);
     let wrist = [A, B].map(|a| s.arms[a].sensors.peak_force_n);
-    let high = s.arms[A].sensors.modelled();
     let mut metrics = vec![
         (
             "peak_button_force_n",
@@ -310,15 +375,28 @@ fn summary_json(s: &mut Swap, seed: u64, hash: &str, wall_s: f64) -> String {
             "soc_pct",
             object(&[(&name(0), num(s.soc[0], 1)), (&name(1), num(s.soc[1], 1))]),
         ),
+        (
+            "max_following_error_mrad",
+            num(
+                m.max_following_rad[0].max(m.max_following_rad[1]) * 1000.0,
+                3,
+            ),
+        ),
+        (
+            "max_following_error_mrad_per_arm",
+            nums(&m.max_following_rad.map(|x| x * 1000.0), 3),
+        ),
+        ("min_manipulability_per_arm", nums(&m.min_manipulability, 4)),
     ];
-    if high {
+    if s.fidelity == Fidelity::High {
         metrics.push(("peak_wrist_force_n_per_arm", nums(&wrist, 2)));
+        metrics.extend(high_metrics(s));
     }
     let metrics = object(&metrics);
     let rtf = s.t / wall_s.max(1e-9);
     object(&[
         ("seed", seed.to_string()),
-        ("fidelity", text(if high { "high" } else { "ideal" })),
+        ("fidelity", text(s.fidelity.name())),
         (
             "outcome",
             text(if s.seq.phase == crate::sequencer::Phase::Done {

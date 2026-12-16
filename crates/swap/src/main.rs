@@ -28,9 +28,9 @@ struct Args {
     /// Sim seconds per wall second in --live (0.1 to 10).
     #[arg(long, default_value_t = 1.0)]
     speed: f64,
-    /// Device model fidelity, ideal or high (default: models/robot.toml).
+    /// Model fidelity, ideal or high: joint drives, sensors and the cell model (default: models/robot.toml, else high).
     #[arg(long)]
-    fidelity: Option<sim::devices::Fidelity>,
+    fidelity: Option<swap::fidelity::Fidelity>,
     /// Physics step, s; a whole fraction of the 2 ms control period (default: 0.5 ms at ideal fidelity, 0.25 ms at high).
     #[arg(long)]
     physics_dt: Option<f64>,
@@ -62,18 +62,19 @@ fn settings(pairs: &[String]) -> Result<Params, String> {
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let fixed = |p: Params| Params {
-        fidelity: args.fidelity,
-        physics_dt_s: args.physics_dt,
-        ..p
+    let params = match settings(&args.set) {
+        Ok(p) => Params {
+            fidelity: args.fidelity,
+            physics_dt_s: args.physics_dt,
+            ..p
+        },
+        Err(e) => {
+            eprintln!("swap: {e}");
+            return ExitCode::FAILURE;
+        }
     };
     if args.live {
-        return match live(
-            &args.models,
-            args.seed,
-            args.speed,
-            fixed(Params::default()),
-        ) {
+        return match live(&args.models, args.seed, args.speed, params) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("swap: {e}");
@@ -82,13 +83,6 @@ fn main() -> ExitCode {
         };
     }
     let jsonl = args.log_jsonl.as_deref();
-    let params = match settings(&args.set) {
-        Ok(p) => fixed(p),
-        Err(e) => {
-            eprintln!("swap: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
     match run(&args.models, args.seed, params, &args.out, jsonl) {
         Ok(o) => {
             print!("{}", o.summary);

@@ -27,6 +27,10 @@ jobs:
         run: |
           for run in 1 2; do target/release/swap --seed 1 --out "$RUNNER_TEMP/swap/run$run" > /dev/null || true; done
           python tools/swap_check.py "$RUNNER_TEMP/swap/run1/summary.json" "$RUNNER_TEMP/swap/run2/summary.json"
+      - name: Battery swap at ideal fidelity (seed 1 twice, hashes compared, checks applied)
+        run: |
+          for run in 1 2; do target/release/swap --seed 1 --fidelity ideal --out "$RUNNER_TEMP/swap/ideal$run" > /dev/null || true; done
+          python tools/swap_check.py "$RUNNER_TEMP/swap/ideal1/summary.json" "$RUNNER_TEMP/swap/ideal2/summary.json"
       - name: Smoke suite (each scenario twice, hashes compared, criteria checked)
         if: hashFiles('scenarios/*.toml') != ''
         run: python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --twice --jobs 4 --markdown "$GITHUB_STEP_SUMMARY"

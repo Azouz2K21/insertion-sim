@@ -2,8 +2,11 @@
 
 pub mod arm;
 pub mod cell;
+pub mod charge;
+pub mod fidelity;
 pub mod flight;
 pub mod frames;
+pub mod grip;
 pub mod json;
 pub mod latch;
 pub mod live;

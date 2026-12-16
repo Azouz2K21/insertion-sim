@@ -32,6 +32,7 @@ LIMITED = {
     "peak_button_force_n": ("peak_button_force_n", "max"),
     "peak_drone_contact_n": ("peak_drone_contact_n", "max"),
     "max_tracking_error_mm": ("max_tracking_error_mm", "max"),
+    "max_following_error_mrad": ("max_following_error_mrad", "max"),
     "arm_contacts": ("arm_contacts", "max"),
     "drone_drops": ("drone_drops", "max"),
     "release_gap_mm": ("release_gap_mm", "max"),

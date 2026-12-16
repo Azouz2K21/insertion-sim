@@ -1,6 +1,7 @@
 //! JSON lines of the live protocol: hello, state and event; `--live` prints them, `--log-jsonl` writes them.
 
 use crate::cell::{Fault, Level, Note, Swap, PARAM_SPECS};
+use crate::fidelity::{CellModel, Fidelity};
 use crate::log::{num, nums, object, text};
 use crate::world::{A, B};
 
@@ -34,15 +35,26 @@ pub fn hello(s: &Swap) -> String {
         })
         .collect();
     let steps: Vec<String> = s.seq.steps.iter().map(|st| text(st.name)).collect();
-    object(&[
+    let mut fields = vec![
         ("type", text("hello")),
-        ("model", text("models/swap_cell.xml")),
+        ("model", text(&format!("models/{}", s.fidelity.model()))),
         ("nq", s.world.data.qpos().len().to_string()),
         ("steps", format!("[{}]", steps.join(","))),
         ("params", object(&params)),
         ("faults", object(&faults)),
         ("checks", object(&checks)),
-    ])
+        ("fidelity", text(s.fidelity.name())),
+    ];
+    if s.fidelity == Fidelity::High {
+        // Button travel at which the tooth clears the lip (frees) and back above it (latches).
+        let mm = crate::latch::CLEAR_TRAVEL * 1000.0;
+        let t = object(&[
+            ("button_release_mm", num(mm, 2)),
+            ("button_latch_mm", num(mm, 2)),
+        ]);
+        fields.push(("thresholds", t));
+    }
+    object(&fields)
 }
 
 fn arm(s: &Swap, a: usize) -> String {
@@ -59,6 +71,8 @@ fn arm(s: &Swap, a: usize) -> String {
         ("tcp_target", nums(target.as_slice(), 4)),
         ("tcp_error_mm", num(c.tracking_error(&q) * 1000.0, 3)),
         ("gripper_closed", s.grippers[a].closing.to_string()),
+        ("slip_mm", num(s.grip[a].slip_m * 1000.0, 3)),
+        ("grip_margin", num(s.grip[a].margin, 2)),
     ])
 }
 
@@ -114,6 +128,34 @@ pub fn state(s: &Swap) -> String {
         ("checks", object(&checks)),
         ("faults_active", format!("[{}]", faults.join(","))),
         ("params", object(&params)),
+        (
+            "charge_a",
+            object(&[
+                ("battery_1", num(s.charge[0].current_a, 2)),
+                ("battery_2", num(s.charge[1].current_a, 2)),
+            ]),
+        ),
+        (
+            "charger_contact_n",
+            object(&[
+                ("battery_1", num(c.charger_n[0], 2)),
+                ("battery_2", num(c.charger_n[1], 2)),
+            ]),
+        ),
+        (
+            "latches",
+            object(&[("battery_1", latch(s, 0)), ("battery_2", latch(s, 1))]),
+        ),
+    ])
+}
+
+fn latch(s: &Swap, k: usize) -> String {
+    object(&[
+        ("latched", s.latch[k].engaged.to_string()),
+        (
+            "button_travel_mm",
+            num(s.world.button_travel(k) * 1000.0, 3),
+        ),
     ])
 }
 
