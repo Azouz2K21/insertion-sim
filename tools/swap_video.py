@@ -103,8 +103,8 @@ class Overlay:
             text(right - 90, y, f"{soc:4.0f} %", 18, (230, 230, 230), True)
             d.rounded_rectangle(tuple(round(v * k) for v in (right - 284, y + 26, right - 36, y + 32)), round(3 * k),
                                 fill=(60, 66, 74))
-            d.rounded_rectangle(tuple(round(v * k) for v in (right - 284, y + 26, right - 284 + 248 * soc / 100, y + 32)),
-                                round(3 * k), fill=colour)
+            bar = (right - 284, y + 26, right - 284 + 248 * soc / 100, y + 32)
+            d.rounded_rectangle(tuple(round(v * k) for v in bar), round(3 * k), fill=colour)
         bottom = h / k
         latch = "locked" if s.get("latched") else "open"
         box(20, bottom - 70, 480, bottom - 20, (12, 16, 22, 200))

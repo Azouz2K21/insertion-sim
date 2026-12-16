@@ -15,13 +15,12 @@ from pathlib import Path
 
 import numpy as np
 
-# shadow map size, MSAA samples and how many key lights cast the (soft-edged) shadow, per preset: full for videos and
-# stills, replay for the GIF (one shadow keeps it under 2 MB), live for the dashboard's stream
+# shadow map size, MSAA samples and shadow-casting key lights: full (video, stills), replay (GIF), live (stream)
 PRESETS = {"full": (8192, 8, 5), "replay": (8192, 8, 1), "live": (2048, 4, 1)}
 SKY_TOP, SKY_HORIZON = (0.80, 0.83, 0.87), (0.93, 0.94, 0.95)
 FENCE = (-1.9, 3.8, -3.4, 3.2)  # x0, x1, y0, y1 of the safety fence (m)
-ZONE = (-0.55, 2.4, -1.25, 1.25)
-HALL = (0.95, 0.0, 9.0, 8.0)  # centre x, y and half sizes of the hall round the cell (m)  # hazard tape around the arms' reach on the floor (m)
+ZONE = (-0.55, 2.4, -1.25, 1.25)  # hazard tape around the arms' reach on the floor (m)
+HALL = (0.95, 0.0, 9.0, 8.0)  # centre x, y and half sizes of the hall round the cell (m)
 PROP_BLADE = (0.046, 0.0085, 0.0014)  # half sizes of one blade (m)
 PROP_PITCH = 0.22  # blade pitch (rad)
 
@@ -141,7 +140,8 @@ def label(colour, title: str, w: int = 512, h: int = 128) -> np.ndarray:
         import matplotlib
 
         fonts = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
-        big, small = (ImageFont.truetype(str(fonts / f), s) for f, s in (("DejaVuSans-Bold.ttf", 30), ("DejaVuSans.ttf", 18)))
+        big = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 30)
+        small = ImageFont.truetype(str(fonts / "DejaVuSans.ttf"), 18)
     except (ImportError, OSError):
         big = small = ImageFont.load_default()
     d.text((168, 14), title, font=big, fill=(30, 32, 36))
@@ -316,14 +316,15 @@ def _floor(spec, mj, m: dict, fenced: bool) -> None:
     world = spec.worldbody
     x0, x1, y0, y1 = ZONE
     w, z = 0.03, 0.0006
-    for (cx, cy), (hx, hy) in ((((x0 + x1) / 2, y0), ((x1 - x0) / 2 + w, w)), (((x0 + x1) / 2, y1), ((x1 - x0) / 2 + w, w)),
-                               ((x0, 0.0), ((y1 - y0) / 2 - w, w)), ((x1, 0.0), ((y1 - y0) / 2 - w, w))):
+    mx, along, across = (x0 + x1) / 2, (x1 - x0) / 2 + w, (y1 - y0) / 2 - w
+    for (cx, cy), (hx, hy) in (((mx, y0), (along, w)), ((mx, y1), (along, w)), ((x0, 0.0), (across, w)),
+                               ((x1, 0.0), (across, w))):
         quat = (1, 0, 0, 0) if hx > hy else (np.cos(np.pi / 4), 0, 0, np.sin(np.pi / 4))
         _box(world, m["hazard"], (cx, cy, z), (max(hx, hy), w, z), quat, shadow=False, mj=mj)
     fx0, fx1, fy0, fy1 = FENCE
     height, post = 1.8, 0.03
     xs, ys = np.linspace(fx0, fx1, 5), np.linspace(fy0, fy1, 6)
-    corners = [(x, fy0) for x in xs] + [(x, fy1) for x in xs] + [(fx0, y) for y in ys[1:-1]] + [(fx1, y) for y in ys[1:-1]]
+    corners = [(x, y) for x in xs for y in (fy0, fy1)] + [(x, y) for y in ys[1:-1] for x in (fx0, fx1)]
     for x, y in corners:
         _box(world, m["yellow"], (x, y, height / 2), (post, post, height / 2), mj=mj)
     segments = ([((xs[i], y), (xs[i + 1], y)) for y in (fy0, fy1) for i in range(len(xs) - 1)]
@@ -480,8 +481,7 @@ def _swap_cell(spec, mj, m: dict) -> None:
             continue
         band = next((g for g in battery.geoms if not g.name and g.type == mj.mjtGeom.mjGEOM_BOX), None)
         colour = (0.2, 0.45, 0.9) if band is None else tuple(band.rgba[:3])
-        tex = _Spec.__new__(_Spec)
-        tex.mj, tex.spec, tex.done = mj, spec, set()
+        tex = _Spec(spec)
         tex.texture(f"look_label_{k}", label(colour, f"BATTERY {k}"))
         mat = tex.material(f"look_label_{k}", (1, 1, 1, 1), f"look_label_{k}", (1, 1), uniform=False, specular=0.25,
                            shininess=0.35)

@@ -42,7 +42,8 @@ def test_added_geoms_never_collide_and_the_old_ones_keep_their_contacts():
         name = plain.geom(i).name
         if name:
             j = names[name]
-            assert (model.geom_contype[j], model.geom_conaffinity[j]) == (plain.geom_contype[i], plain.geom_conaffinity[i])
+            assert model.geom_contype[j] == plain.geom_contype[i]
+            assert model.geom_conaffinity[j] == plain.geom_conaffinity[i]
             assert model.geom_bodyid[j] == plain.geom_bodyid[i]
     colliding = lambda m: sum(1 for i in range(m.ngeom) if m.geom_contype[i] or m.geom_conaffinity[i])  # noqa: E731
     assert model.ngeom > plain.ngeom and colliding(model) == colliding(plain)
