@@ -47,13 +47,13 @@ All angles and torques are referred to the joint output unless named "motor".
   - the current loop is a first-order lag of 0.1 ms;
   - the current is limited to the peak current, which gives the joint's rated torque;
   - back-EMF limits the current to `(V - k_t N omega) / R`. Together these make a torque-speed line.
-- Friction at the output: `(F_c + (1 - eta) |load| + (F_s - F_c) exp(-(w / w_s)^2)) tanh(w / eps) + F_v w`. This is Coulomb plus a Stribeck peak plus viscous. A load-dependent part comes from the gear efficiency `eta`. The tanh makes the curve smooth through zero instead of using a stick-slip state machine.
+- Friction at the output: `(F_c + (1 - eta) |load| + (F_s - F_c) exp(-(w / w_s)^2)) tanh(w / eps) + F_v w`. This is Coulomb plus a Stribeck peak plus viscous. A load-dependent part comes from the gear efficiency `eta`. The tanh makes the curve smooth through zero instead of using a stick-slip state machine; over its 0.005 rad/s it stands in for pre-sliding, and it takes some of the edge off the Stribeck peak (10.8 instead of 11.7 N m at the shoulder).
 - Drive loops at 8 kHz, all on the drive's own motor encoder:
   - The motor encoder has 17 bits and 0.5 counts of noise, quantised. Speed comes from count differences through a 2 kHz first-order filter.
   - The HAL command stays a joint velocity. The drive integrates it into a position reference and runs a P loop on the motor angle. A velocity PI loop follows. Friction feedforward is 80 % of the nominal friction at the commanded speed. The current reference is clamped to the current and voltage window at the estimated speed.
   - Anti-windup: the integral grows only while the output is not pushed further into saturation. While the torque saturates, the position reference follows the motor. The position error is clamped to 5 mrad.
 - Reported torque (`Drive.torque_nm`) is the drive's estimate `N k_t i`. It is not the true joint torque: the friction the motor overcomes shows up as estimation error (see the checks).
-- A disabled drive brakes its motor and switches the current off. The joint lock used for brakes and seized joints stays as in the ideal model.
+- A disabled drive switches the current off and its holding brake locks the motor; the link then hangs on the gear spring. The brake engages at once by default (`brake_delay_s = 0`, optimistic; see item 7). The ideal model's brake, a large viscous lock on the link, is used at high fidelity only for a seized joint.
 
 ### Sensors and timing
 
@@ -84,12 +84,12 @@ Values are per joint, base, shoulder, elbow, wrist 1 to 3 (B, S, E, W). They liv
 | Bus voltage | 48 V | assumption |
 | Current loop | first-order, 0.1 ms | assumption: a closed current loop near 1.6 kHz |
 | Torsional stiffness | B, S 7.8e4; E 3.4e4; W 1.1e4 N m/rad | assumption: the mid-load (K2) catalogue region of harmonic drives in these torque classes (see "found by higher fidelity" 1) |
-| Gear damping | B, S 50; E 25; W 2 N m s/rad | assumption: a few percent of critical for each joint's mode |
+| Gear damping | B, S 100; E 50; W 4 N m s/rad | assumption: 2 to 7 % of critical for each link on its gear spring, wrist 3 17 % (raised from half these values, item 7) |
 | Coulomb friction | B, S 9.0; E 5.0; W 1.8 N m | assumption: about 3 % of the rated torque |
 | Breakaway (Stribeck peak) | 1.3 times Coulomb | assumption |
 | Stribeck speed | 0.02 rad/s | assumption |
 | Viscous friction | B, S 8; E 4; W 1 N m s/rad | assumption |
-| Friction smoothing | 0.002 rad/s | modelling choice (tanh) |
+| Friction smoothing | 0.005 rad/s | modelling choice (tanh), a stand-in for pre-sliding (raised from 0.002, item 7) |
 | Gear efficiency | 0.9 | assumption: 10 % of the transmitted torque adds to the Coulomb level |
 | Drive loop rate | 8 kHz | assumption |
 | Position gain | B 30, S 20, E 30, W 30 1/s | tuning (below) |
@@ -98,6 +98,7 @@ Values are per joint, base, shoulder, elbow, wrist 1 to 3 (B, S, E, W). They liv
 | Friction feedforward | 80 % of nominal, sign over 0.01 rad/s of command | assumption: the drive's friction model is 20 % short |
 | Motor encoder | 2^17 counts, 0.5 counts noise | assumption |
 | Speed filter | 2 kHz first order | tuning |
+| Holding brake delay | 0 s | optimistic simplification: real brakes take milliseconds to engage (item 7) |
 | Command delay | 0.5 to 1.0 ms, whole physics steps | assumption |
 | Physics step | 0.25 ms | convergence (above) |
 | Swap sensors | encoders 1 count, F/T 0.5 N and one period | the insertion nominal scenario's values |
@@ -116,14 +117,14 @@ Values are per joint, base, shoulder, elbow, wrist 1 to 3 (B, S, E, W). They liv
 
 | Joint | Link inertia, kg m^2 | Rise, ms | Overshoot, % | 2 % settling, ms | Speed bandwidth, Hz | Torque at max speed, N m (peak) | Hold current, A (expected) | Gravity load, N m |
 |---|---|---|---|---|---|---|---|---|
-| base | 6.37 | 11.5 | 60 | 154 | 25 | 153 (330) | 0.0 (0.0) | 0 |
-| shoulder | 14.30 | 17.2 | 66 | 274 | 20 | 152 (330) | 5.76 (5.62) | 91 |
-| elbow | 3.36 | 12.8 | 62 | 172 | 25 | 66 (150) | 6.37 (6.25) | 69 |
-| wrist 1 | 0.28 | 6.2 | 58 | 74 | 50 | 24 (56) | 0.82 (0.80) | 9 |
-| wrist 2 | 0.72 | 10.5 | 60 | 118 | 32 | 24 (56) | 0.0 (0.0) | 0 |
-| wrist 3 | 0.01 | 1.7 | 41 | 32 | 200 | 24 (56) | 0.0 (0.0) | 0 |
+| base | 6.37 | 12.0 | 56 | 155 | 25 | 153 (330) | 0.0 (0.0) | 0 |
+| shoulder | 14.30 | 17.5 | 63 | 240 | 16 | 152 (330) | 5.60 (5.62) | 91 |
+| elbow | 3.36 | 13.0 | 58 | 173 | 25 | 66 (150) | 6.35 (6.25) | 69 |
+| wrist 1 | 0.28 | 6.5 | 56 | 62 | 50 | 24 (56) | 0.80 (0.80) | 9 |
+| wrist 2 | 0.72 | 10.5 | 59 | 119 | 32 | 24 (56) | 0.0 (0.0) | 0 |
+| wrist 3 | 0.01 | 1.7 | 32 | 31 | 200 | 24 (56) | 0.0 (0.0) | 0 |
 
-Measured static deflection matches torque / K within 1 % on every joint: at the shoulder's 91 N m gravity load the link sits 1.16 mrad behind its motor, about 1.2 mm at the tool. When the full load comes on at once, from a drive holding nothing, the link sags at most 3.0 mrad at the shoulder and 5.2 mrad at the elbow, deflection included. The motor then returns to within 0.1 mrad of its angle.
+Measured static deflection matches torque / K within 1 % on every joint: at the shoulder's 91 N m gravity load the link sits 1.16 mrad behind its motor, about 1.2 mm at the tool. When the full load comes on at once, from a drive holding nothing, the link sags at most 2.9 mrad at the shoulder and 5.1 mrad at the elbow, deflection included. The motor then returns to within 0.1 mrad of its angle.
 
 The speed step overshoots because the drive is in position mode. It integrates the speed command into a position reference, and after the first ramp the speed overshoots to win back the lag. The thresholds guard against regressions; they are not requirements of any product.
 

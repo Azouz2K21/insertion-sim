@@ -77,6 +77,8 @@ pub struct ActuatorParams {
     pub loops: Loops,
     pub motor_counts_per_rev: f64,
     pub motor_noise_counts: f64,
+    /// The holding brake engages this long after the drive turns off; the motor coasts meanwhile, s.
+    pub brake_delay_s: f64,
 }
 
 impl ActuatorParams {
@@ -143,6 +145,7 @@ pub struct ActuatorsConfig {
     pub feedforward_smoothing_rad_s: f64,
     pub motor_counts_per_rev: u64,
     pub motor_encoder_noise_counts: f64,
+    pub brake_delay_s: f64,
 }
 
 impl ActuatorsConfig {
@@ -179,6 +182,7 @@ impl ActuatorsConfig {
             },
             motor_counts_per_rev: self.motor_counts_per_rev as f64,
             motor_noise_counts: self.motor_encoder_noise_counts,
+            brake_delay_s: self.brake_delay_s,
         }
     }
 }
@@ -196,6 +200,7 @@ pub struct Actuator {
     current: f64,
     // Drive.
     enabled: bool,
+    braking_s: f64,
     counts: i64,
     speed: f64,
     q_ref: f64,
@@ -225,6 +230,7 @@ impl Actuator {
             omega: 0.0,
             current: hold / per_amp,
             enabled: true,
+            braking_s: 0.0,
             counts,
             speed: 0.0,
             q_ref: 0.0,
@@ -249,9 +255,12 @@ impl Actuator {
         counts as f64 * TAU / (self.p.motor_counts_per_rev * self.p.ratio)
     }
 
-    /// Start a control period: enable state from the command (off: current off, motor brake on), flag cleared.
+    /// Start a control period: enable state from the command (off: current off, motor brake on after its delay), flag cleared.
     pub fn start_period(&mut self, enabled: bool) {
         self.enabled = enabled;
+        if enabled {
+            self.braking_s = 0.0;
+        }
         self.limited = false;
     }
 
@@ -344,7 +353,11 @@ impl Actuator {
             self.limited |= self.enabled && (target > hi || target < lo);
             self.current = self.current.clamp(lo, hi);
             let spring = k * (self.theta - ql);
-            if self.enabled {
+            let free = self.enabled || self.braking_s < self.p.brake_delay_s;
+            if !self.enabled {
+                self.braking_s += h;
+            }
+            if free {
                 let motor = self.per_amp * self.current;
                 let load = spring + d * (self.omega - qd);
                 let (f, slope) = self.p.friction.torque(self.omega, load);
@@ -459,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn friction_is_smooth_through_zero_and_peaks_at_breakaway() {
+    fn friction_is_smooth_through_zero_and_peaks_near_breakaway() {
         let f = params(1).friction;
         assert_eq!(f.torque(0.0, 0.0).0, 0.0);
         let near = f.torque(1e-4, 0.0).0;
@@ -467,8 +480,10 @@ mod tests {
         let peak = (1..200)
             .map(|k| f.torque(k as f64 * 1e-3, 0.0).0)
             .fold(0.0, f64::max);
+        // The smoothing takes the edge off the Stribeck peak: most of it remains.
+        let bump = f.breakaway_nm - f.coulomb_nm;
         assert!(
-            (peak - f.breakaway_nm).abs() < 0.03 * f.breakaway_nm,
+            peak <= f.breakaway_nm && peak > f.coulomb_nm + 0.6 * bump,
             "{peak}"
         );
         let fast = f.torque(1.0, 0.0).0;
@@ -514,16 +529,33 @@ mod tests {
     }
 
     #[test]
-    fn disabled_drive_brakes_the_motor_and_cuts_the_current() {
+    fn disabled_drive_brakes_the_motor_after_its_delay_and_cuts_the_current() {
         let mut rng = SeededRng::new(1, Stream::MotorEncoders);
-        let mut b = Bench::new(params(3), 0.3, 0.0);
+        let p = ActuatorParams {
+            brake_delay_s: 0.02,
+            ..params(1)
+        };
+        let mut b = Bench::new(p, 15.0, 90.0);
         b.actuator.start_period(false);
+        let (start, _) = b.actuator.motor();
+        let delay_steps = (p.brake_delay_s / b.dt).round() as usize;
+        for _ in 0..delay_steps + 1 {
+            b.step(1.0, 0.0, &mut rng);
+        }
+        // Unpowered until the brake engages, the joint drops under its load.
         let (theta, _) = b.actuator.motor();
+        assert!(theta < start - 2e-4, "{start} {theta}");
         for _ in 0..100 {
             b.step(1.0, 0.0, &mut rng);
         }
         assert_eq!(b.actuator.motor(), (theta, 0.0));
         assert!(b.actuator.current().abs() < 1e-6);
+        // Without a delay the brake holds the motor at once.
+        let mut b = Bench::new(params(1), 15.0, 90.0);
+        let (start, _) = b.actuator.motor();
+        b.actuator.start_period(false);
+        b.step(1.0, 0.0, &mut rng);
+        assert_eq!(b.actuator.motor(), (start, 0.0));
         assert!(!b.actuator.status().enabled && b.actuator.status().torque_nm == 0.0);
     }
 

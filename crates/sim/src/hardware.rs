@@ -274,10 +274,12 @@ impl Hardware {
     }
 
     fn run_period(&mut self, fx: &Effects) {
+        // A brake locks the link at ideal fidelity; at high fidelity it holds the motor and the link hangs on the gear.
+        let link_braked = !self.enabled && self.fidelity == Fidelity::Ideal;
         for (j, drive) in self.drives.iter_mut().enumerate() {
             drive.start_period(self.enabled);
             self.cell
-                .set_joint_locked(j, !self.enabled || fx.stuck_joint[j]);
+                .set_joint_locked(j, link_braked || fx.stuck_joint[j]);
         }
         // The command takes effect a seeded number of whole physics steps into the period (none at ideal fidelity).
         let delay = self.timing.draw_delay(

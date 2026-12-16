@@ -42,7 +42,7 @@ The binary exits 0 only if all eight steps finish. `tools/swap_check.py` applies
 
 The steps are in `plan()` in `crates/swap/src/cell.rs`. Each step has a list of actions (moves, grasps, releases, waits) and its own success condition. A step that does not finish within its timeout stops the run safely: both arms hold where they are and an error event says why.
 
-Times are from the seed 1 run above (sim seconds).
+Times are from the seed 1 run above (sim seconds), at the default high fidelity. At ideal fidelity they differ by less than 0.1 s.
 
 | # | Step | What happens | Done when | Timeout | Seed 1 |
 |---|---|---|---|---|---|
@@ -51,8 +51,8 @@ Times are from the seed 1 run above (sim seconds).
 | 3 | remove_battery | Arm B presses the latch button 4 mm (latch frees past 3 mm), grips the battery, slides it 150 mm out along the rails | latch free, battery held and out of the bay | 30 s | 17.1 to 39.5 s |
 | 4 | place_depleted | Arm B lowers the depleted battery into rack slot 1 and lets go | battery within 3 mm of the slot, at rest | 25 s | 39.5 to 49.2 s |
 | 5 | take_charged | Arm B grips the charged battery in slot 2 and lifts it | battery 3 cm above its slot | 25 s | 49.2 to 55.3 s |
-| 6 | insert_battery | Arm B lines the battery up with the bay and slides it in at 30 mm/s. The lip's chamfer pushes the button down; at full seat it snaps up into the notch and the latch engages ("tick") | latch engaged, battery seated within 1.5 mm | 30 s | 55.3 to 78.4 s |
-| 7 | move_to_pad | Arm A sets the drone on the pad 0.5 mm above it, lets go and backs away | drone released and standing on the pad | 30 s | 78.4 to 100.7 s |
+| 6 | insert_battery | Arm B lines the battery up with the bay and slides it in at 30 mm/s. The lip's chamfer pushes the button down; at full seat it snaps up into the notch and the latch engages ("tick") | latch engaged, battery seated within 1.5 mm | 30 s | 55.3 to 78.3 s |
+| 7 | move_to_pad | Arm A sets the drone on the pad 0.5 mm above it, lets go and backs away | drone released and standing on the pad | 30 s | 78.3 to 100.7 s |
 | 8 | takeoff | Four rotor thrusts lift the drone 1 m over 3 s, then it hovers for 2 s | 0.95 m or more above the pad | 20 s | 100.7 to 105.7 s |
 
 ![Latch close-up: pressed, riding under the lip, ticked into the notch](images/swap_latch.png)
@@ -65,25 +65,25 @@ Times are from the seed 1 run above (sim seconds).
 
 ## Checks
 
-Limits and their one-line reasons are in `models/swap_checks.toml`. The values are from the two seed 1 runs above. The command is `python tools/swap_check.py out/swap/run1/summary.json out/swap/run2/summary.json`.
+Limits and their one-line reasons are in `models/swap_checks.toml`. The values are from the two seed 1 runs above, at high fidelity, and from the same runs with `--fidelity ideal`. The command is `python tools/swap_check.py out/swap/run1/summary.json out/swap/run2/summary.json`.
 
-| Check | Limit | Seed 1 | Why this limit |
-|---|---|---|---|
-| steps_in_order | all 8, each within its timeout | 8 steps in 105.7 s | otherwise the swap did not happen |
-| charged_battery_latched | battery 2 in the bay, latched | battery_2, latched | the drone must leave with the charged battery |
-| depleted_in_rack | within 3 mm of slot 1 | 0.29 mm | it must rest in the slot to charge |
-| peak_button_force_n | 30 N | 24.5 N | a thumb-sized latch button whose spring gives 10 N at full travel |
-| peak_drone_contact_n | 120 N | 54.7 N | largest single contact on the 2 kg drone: 40 N per finger plus handling, well under an assumed 300 N for the frame |
-| arm_contacts | 0 | 0 | the arms share only the swap station and must never touch |
-| drone_drops | 0 | 0 | any free fall before the pad is a drop |
-| release_gap_mm | 5 mm | 0.46 mm | a placement on the pad, not a drop |
-| lift_m | 0.5 m | 1.0 m | the drone must climb on its own thrust (target 1 m) |
-| max_tracking_error_mm | 10 mm | 0.54 mm | more than that means a collision or a stuck joint, not a planned motion |
-| deterministic | equal hashes | `2921cdb7cbc6` twice | same seed, same log, bit for bit |
+| Check | Limit | Seed 1, high | Seed 1, ideal | Why this limit |
+|---|---|---|---|---|
+| steps_in_order | all 8, each within its timeout | 8 steps in 105.7 s | 8 steps in 105.7 s | otherwise the swap did not happen |
+| charged_battery_latched | battery 2 in the bay, latched | battery_2, latched | battery_2, latched | the drone must leave with the charged battery |
+| depleted_in_rack | within 3 mm of slot 1 | 0.30 mm | 0.29 mm | it must rest in the slot to charge |
+| peak_button_force_n | 30 N | 25.0 N | 24.5 N | a thumb-sized latch button whose spring gives 10 N at full travel |
+| peak_drone_contact_n | 120 N | 49.1 N | 54.7 N | largest single contact on the 2 kg drone: 40 N per finger plus handling, well under an assumed 300 N for the frame |
+| arm_contacts | 0 | 0 | 0 | the arms share only the swap station and must never touch |
+| drone_drops | 0 | 0 | 0 | any free fall before the pad is a drop |
+| release_gap_mm | 5 mm | 0.38 mm | 0.46 mm | a placement on the pad, not a drop |
+| lift_m | 0.5 m | 1.0 m | 1.0 m | the drone must climb on its own thrust (target 1 m) |
+| max_tracking_error_mm | 10 mm | 1.19 mm | 0.54 mm | more than that means a collision or a stuck joint, not a planned motion |
+| deterministic | equal hashes | `1b7cc5f2d83c` twice | `2921cdb7cbc6` twice | same seed, same log, bit for bit |
 
 The run also stops itself the moment one of these limits is broken: tracking error, button force, drone contact force, an arm touching the other, or a drop. It logs an error event first ("check ... failed"), then "safe stop: ...".
 
-Seeds 2 to 5 shift the drone's arrival pose by up to 3 mm and 1 degree. They also finish all eight steps; the command is `target/release/swap --seed N --out out/swap/seedN`.
+Seeds 2 to 5 shift the drone's arrival pose by up to 3 mm and 1 degree. They also finish all eight steps; the command is `target/release/swap --seed N --out out/swap/seedN`. Seeds 1 to 20 finish all eight steps with every check passing at both fidelities; the numbers are in [fidelity.md](fidelity.md).
 
 | Seed | Sim time | Peak button | Peak drone contact | Max tracking error | Hash |
 |---|---|---|---|---|---|
