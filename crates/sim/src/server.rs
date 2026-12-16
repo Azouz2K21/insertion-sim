@@ -1,6 +1,7 @@
-//! gRPC bus server: one robot drives the hardware in lockstep through `HardwareBus.Cycle`.
+//! gRPC bus server: one robot drives the hardware in lockstep through `HardwareBus.Cycle`, optionally paced to the wall clock.
 
 use crate::hardware::{Hardware, RunStats};
+use crate::realtime::{Pacer, Schedule, Timing};
 use proto::v1::hardware_bus_server::{HardwareBus, HardwareBusServer};
 use proto::v1::{Command, SensorFrame};
 use std::net::SocketAddr;
@@ -10,11 +11,11 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
 use tonic::{Request, Response, Status, Streaming};
 
-type Done = oneshot::Sender<Result<RunStats, String>>;
+type Done = oneshot::Sender<Result<(RunStats, Option<Timing>), String>>;
 
 /// The service: holds the hardware until the robot opens its stream.
 struct Bus {
-    run: Mutex<Option<(Hardware, Done)>>,
+    run: Mutex<Option<(Hardware, Option<Pacer>, Done)>>,
 }
 
 #[tonic::async_trait]
@@ -25,14 +26,14 @@ impl HardwareBus for Bus {
         &self,
         request: Request<Streaming<Command>>,
     ) -> Result<Response<Self::CycleStream>, Status> {
-        let (hardware, done) = self
+        let (hardware, pacer, done) = self
             .run
             .lock()
             .unwrap()
             .take()
             .ok_or_else(|| Status::failed_precondition("this run has already been driven"))?;
         let (tx, rx) = mpsc::channel(1);
-        tokio::spawn(lockstep(hardware, request.into_inner(), tx, done));
+        tokio::spawn(lockstep(hardware, pacer, request.into_inner(), tx, done));
         Ok(Response::new(ReceiverStream::new(rx)))
     }
 }
@@ -40,6 +41,7 @@ impl HardwareBus for Bus {
 /// Answer each command with one frame until the robot closes the stream or the scenario ends.
 async fn lockstep(
     mut hardware: Hardware,
+    mut pacer: Option<Pacer>,
     mut commands: Streaming<Command>,
     frames: mpsc::Sender<Result<SensorFrame, Status>>,
     done: Done,
@@ -50,6 +52,9 @@ async fn lockstep(
             Ok(None) => break "robot closed the stream".to_string(),
             Err(status) => break format!("bus error: {}", status.message()),
         };
+        if let Some(p) = pacer.as_mut() {
+            p.command();
+        }
         let frame = match hardware.cycle(&cmd) {
             Ok(frame) => frame,
             Err(e) => {
@@ -57,6 +62,10 @@ async fn lockstep(
                 break e;
             }
         };
+        // A blocking wait of up to one period: until the frame goes out there is nothing else to serve.
+        if let Some(p) = pacer.as_mut() {
+            p.hold();
+        }
         if frames.send(Ok(frame)).await.is_err() {
             break "robot closed the stream".to_string();
         }
@@ -65,15 +74,18 @@ async fn lockstep(
         }
     };
     drop(frames);
-    let _ = done.send(hardware.finish(&reason));
+    let timing = pacer.map(|p| p.timing);
+    let _ = done.send(hardware.finish(&reason).map(|stats| (stats, timing)));
 }
 
-/// Serve one run on `addr`; `ready` is called once the port is bound. Returns when the run has ended.
+/// Serve one run on `addr` (paced when `pace` > 0); `ready` is called once the port is bound. Returns when the run has ended.
 pub async fn serve(
     hardware: Hardware,
     addr: SocketAddr,
+    pace: f64,
     ready: impl FnOnce(SocketAddr),
-) -> Result<RunStats, String> {
+) -> Result<(RunStats, Option<Timing>), String> {
+    let pacer = Schedule::new(hardware.period_ns(), pace)?.map(Pacer::new);
     let listener = TcpListener::bind(addr)
         .await
         .map_err(|e| format!("bind {addr}: {e}"))?;
@@ -81,7 +93,7 @@ pub async fn serve(
     let (done_tx, done_rx) = oneshot::channel();
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
     let bus = Bus {
-        run: Mutex::new(Some((hardware, done_tx))),
+        run: Mutex::new(Some((hardware, pacer, done_tx))),
     };
     let server = tokio::spawn(
         tonic::transport::Server::builder()

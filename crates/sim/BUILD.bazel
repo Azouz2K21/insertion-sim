@@ -41,7 +41,7 @@ rust_test(
     deps = all_crate_deps(normal_dev = True),
 )
 
-# Binds fixed ports 8371-8373, so it runs alone.
+# Binds fixed ports 8371-8375, so it runs alone.
 rust_test(
     name = "lockstep",
     srcs = ["tests/lockstep.rs"],

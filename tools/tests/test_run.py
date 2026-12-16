@@ -8,6 +8,7 @@ import pytest
 import run
 
 FAKE = Path(__file__).with_name("fake_bins.py")
+PORTS = ["--first-port", "8350", "--last-port", "8379"]
 SCENARIO = """name = "nominal"
 seed = 10
 duration_s = 5.5
@@ -55,6 +56,21 @@ def test_twice_fails_on_a_hash_mismatch(scenario, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_SIM_DRIFT", "1")
     assert run.main([str(scenario), "--twice", "--out", str(tmp_path / "out")]) == 1
     assert not summary(tmp_path / "out", 10)["deterministic"]
+
+
+def test_paced_run_reports_the_sims_timing(scenario, tmp_path):
+    out, md = tmp_path / "out", tmp_path / "summary.md"
+    assert run.main([str(scenario), "--pace", "1", "--out", str(out), "--markdown", str(md), *PORTS]) == 0
+    s = summary(out, 10)
+    assert s["realtime"]["pace"] == 1.0 and s["realtime"]["deadline_misses"] == 1
+    assert s["realtime"]["response_us"] == {"p50": 100.0, "p99": 900.0, "max": 2500.0}
+    assert (out / "nominal" / "10" / "run.timing.csv").exists()
+    assert "| nominal | 10 | 1.0 | 2750 | 1 | 100 / 900 / 2500 |" in md.read_text()
+
+
+def test_unpaced_run_has_no_timing(scenario, tmp_path):
+    assert run.main([str(scenario), "--out", str(tmp_path / "out"), *PORTS]) == 0
+    assert "realtime" not in summary(tmp_path / "out", 10)
 
 
 def test_seed_sweep_in_parallel(scenario, tmp_path):

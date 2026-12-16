@@ -43,7 +43,8 @@ One bidirectional gRPC stream carries the whole run: one `Command` in, one `Sens
 - The sim owns time. The control period is 2 ms, from the scenario. The physics step is the scenario's 0.5 ms at ideal fidelity; at high fidelity `[fidelity] physics_dt_s` in `models/robot.toml` caps it at 0.25 ms. So a period is 4 physics steps at ideal fidelity and 8 at high.
 - Cycle k: the robot sends `Command{seq=k}`; the sim applies it to the drive models, steps physics for one period, samples the devices, writes telemetry and answers `SensorFrame{seq=k, sim_time_ns}`. The robot reads time only from frames (`Clock::now`).
 - At high fidelity the new command reaches the drives a seeded 0.5 to 1.0 ms into the period (2 to 4 physics steps); until then they run the previous one. At ideal fidelity it applies at once.
-- Nothing waits on wall time, so a run is as fast as the two processes can exchange frames. The run summary (not the MCAP) records wall time and the real-time factor.
+- Nothing waits on wall time by default, so a run is as fast as the two processes can exchange frames. The run summary (not the MCAP) records wall time and the real-time factor.
+- With `--pace 1` the sim holds each frame to the wall clock instead and counts the commands that miss their 2 ms deadline; the run log stays the same ([realtime.md](realtime.md)).
 - Both processes use a single-threaded tokio runtime; there is no shared mutable state across tasks.
 
 One 2 ms cycle (`crates/robot/src/control_loop.rs`, `crates/sim/src/server.rs`, `Hardware::cycle` in `crates/sim/src/hardware.rs`):
