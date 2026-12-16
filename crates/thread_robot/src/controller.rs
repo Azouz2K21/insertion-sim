@@ -941,3 +941,70 @@ impl Controller {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::test_config;
+
+    fn still(w_counts: i64) -> Inputs {
+        let mut encoders = [EncoderReading {
+            counts: 0,
+            valid: true,
+        }; AXES];
+        encoders[W].counts = w_counts;
+        Inputs {
+            encoders,
+            ..Inputs::default()
+        }
+    }
+
+    #[test]
+    fn deflection_inverts_the_stiffening_spring() {
+        let c = Controller::new(&test_config(), Mode::Predict, 0.002);
+        for u_um in [10.0, 100.0, 400.0] {
+            let u = u_um / 1000.0;
+            let force = c.k * u * (1.0 + c.beta * u);
+            assert!((c.deflection(force) - u_um).abs() < 1e-6, "{u_um}");
+        }
+    }
+
+    #[test]
+    fn the_deflection_observer_relaxes_with_the_tissue_time_constant() {
+        let mut c = Controller::new(&test_config(), Mode::Predict, 0.002);
+        c.u_est = 200.0;
+        let tau = c.c_visc / c.k;
+        let steps = (tau / 0.002).round() as usize;
+        for _ in 0..steps {
+            c.observe_deflection(0.0);
+        }
+        assert!(
+            (c.u_est - 200.0 / std::f64::consts::E).abs() < 5.0,
+            "{}",
+            c.u_est
+        );
+    }
+
+    #[test]
+    fn an_encoder_jump_is_named_and_lifts_the_needle_blind() {
+        let mut c = Controller::new(&test_config(), Mode::Predict, 0.002);
+        for k in 1..=3 {
+            let (_, status) = c.step(Duration::from_millis(2 * k), &still(0));
+            assert_eq!(status.fault, "");
+        }
+        let (cmd, status) = c.step(Duration::from_millis(8), &still(3000));
+        assert_eq!(
+            (status.fault.as_str(), c.state()),
+            ("encoder_glitch", State::SafeRetract)
+        );
+        assert!(cmd.velocity[W] > 0.0 && cmd.velocity[X] == 0.0);
+    }
+
+    #[test]
+    fn compensation_modes_round_trip_their_names() {
+        for mode in [Mode::Predict, Mode::Delayed, Mode::None] {
+            assert_eq!(Mode::parse(mode.name()), Some(mode));
+        }
+        assert_eq!(Mode::parse("fast"), None);
+    }
+}

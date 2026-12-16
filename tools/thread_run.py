@@ -104,7 +104,7 @@ def run_scenario(scenario: Path, seed: int, args, pool: PortPool) -> dict:
     finally:
         pool.release(port)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (folder / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
     return summary
 
 

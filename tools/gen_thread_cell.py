@@ -88,7 +88,7 @@ def xml() -> str:
 
 
 def main():
-    OUT.write_text(xml(), encoding="utf-8")
+    OUT.write_text(xml(), encoding="utf-8", newline="\n")
     print(f"wrote {OUT}")
 
 

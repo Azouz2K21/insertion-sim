@@ -241,8 +241,8 @@ def report(args) -> dict:
                            for s in summaries(folder)])
         result["faults"] = rows
         md += ["## Faults (seed 1)", "", fault_table(rows)]
-    (out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
-    (out / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (out / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
+    (out / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8", newline="\n")
     return result
 
 

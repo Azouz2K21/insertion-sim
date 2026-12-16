@@ -231,7 +231,7 @@ def prior_values(spec: dict) -> dict:
 def simulate(scenario_text: str, name: str, seed: int, out: Path, args) -> dict:
     """Write the scenario next to the base one (for relative paths), run the sim and robot, return robot signals."""
     path = Path(args.scenario).with_name(f".correlate_{name}.toml")
-    path.write_text(scenario_text, encoding="utf-8")
+    path.write_text(scenario_text, encoding="utf-8", newline="\n")
     try:
         pool = thread_run.PortPool(args.first_port, args.last_port)
         port = pool.acquire()
@@ -239,7 +239,7 @@ def simulate(scenario_text: str, name: str, seed: int, out: Path, args) -> dict:
         thread_run.run_once(path, seed, out / name / "run.mcap", run_args, port, "predict")
     finally:
         path.unlink(missing_ok=True)
-    (out / name / "scenario.toml").write_text(scenario_text, encoding="utf-8")
+    (out / name / "scenario.toml").write_text(scenario_text, encoding="utf-8", newline="\n")
     return robot_signals(runlog.read(out / name / "run.mcap"))
 
 
@@ -293,7 +293,7 @@ def main(argv=None) -> int:
     if run:
         hidden = {k: v for k, v in run[0].params.items() if k in fitted}
     result = {"before": before, "after": after, "fitted": fitted, "prior": prior, "hidden": hidden}
-    (args.out / "correlation.json").write_text(json.dumps(result, indent=2) + "\n")
+    (args.out / "correlation.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
     params = ["| Parameter | Prior (mid of range) | Fitted | Hidden (simulated bench only) |", "|---|---|---|---|"]
     for key in sorted(set(fitted) & set(prior)):
         if isinstance(fitted[key], list):
@@ -302,7 +302,7 @@ def main(argv=None) -> int:
         params.append(f"| {key} | {prior[key]:.4g} | {fitted[key]:.4g} | {'-' if h is None else f'{h:.4g}'} |")
     md = ("## Correlation with the reference\n\n" + table(before, after) + "\n## Parameters\n\n"
           + "\n".join(params) + "\n")
-    (args.out / "correlation.md").write_text(md, encoding="utf-8")
+    (args.out / "correlation.md").write_text(md, encoding="utf-8", newline="\n")
     print(md)
     return 0
 
