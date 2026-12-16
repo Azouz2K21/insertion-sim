@@ -231,6 +231,7 @@ def _materials(s: _Spec) -> dict:
         "mesh": s.material("look_fence_mesh", (1, 1, 1, 0.99), "look_mesh", (2, 2), specular=0.3, shininess=0.4),
         "glow_blue": s.material("look_glow_blue", (0.25, 0.55, 1.0, 1), emission=0.6, specular=0.5, shininess=0.8),
         "glow_green": s.material("look_glow_green", (0.2, 0.95, 0.35, 1), emission=0.8),
+        "glow_red": s.material("look_glow_red", (1.0, 0.18, 0.12, 1), emission=0.8),
         "dado": s.material("look_dado", (0.40, 0.44, 0.47, 1), "look_powder", (1, 1), specular=0.15, shininess=0.2,
                            emission=0.2),
         "cladding": s.material("look_cladding", (0.86, 0.87, 0.88, 1), "look_cladding", (1, 1), specular=0.1,
@@ -375,6 +376,23 @@ def _rack(spec, mj, m: dict) -> None:
                  shadow=False, mj=mj)
 
 
+def _base_plate(g, mj, m: dict) -> None:
+    """A steel plate bolted to the floor under a stand that stands on it."""
+    box = g.type == mj.mjtGeom.mjGEOM_BOX
+    hz = g.size[2] if box else g.size[1]
+    if abs(g.pos[2] - hz) > 1e-3:
+        return
+    half = max(g.size[0], g.size[1] if box else g.size[0]) + 0.05
+    body = g.parent
+    _box(body, m["steel"], (g.pos[0], g.pos[1], 0.006), (half, half, 0.006), rgba=(0.22, 0.23, 0.25, 1), mj=mj)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            bolt = body.add_geom(type=mj.mjtGeom.mjGEOM_CYLINDER, pos=[g.pos[0] + sx * (half - 0.025),
+                                 g.pos[1] + sy * (half - 0.025), 0.015], size=[0.009, 0.004, 0], contype=0,
+                                 conaffinity=0, group=2, material=m["motor"], rgba=[0.6, 0.62, 0.65, 1])
+            bolt.castshadow = False
+
+
 def _geoms_by_rgba(spec, rgba) -> list:
     return [g for g in spec.geoms if np.allclose(g.rgba, rgba, atol=2e-3)]
 
@@ -385,6 +403,8 @@ def _swap_cell(spec, mj, m: dict) -> None:
     for g in _geoms_by_rgba(spec, (0.55, 0.57, 0.6, 1)):
         g.material = m["rack"] if g.name == "rack" else m["steel"]
         g.rgba = [0.86, 0.87, 0.86, 1] if g.name == "rack" else [0.30, 0.31, 0.33, 1]
+        if g.name != "rack" and g.parent.name == "world":
+            _base_plate(g, mj, m)
     for g in _geoms_by_rgba(spec, (0.78, 0.8, 0.83, 1)):
         g.material, g.rgba = m["alu"], [0.80, 0.81, 0.83, 1]
     if "pad" in names:
@@ -418,6 +438,10 @@ def _swap_cell(spec, mj, m: dict) -> None:
                                   size=[r * 1.04, h * 0.62, 0], contype=0, conaffinity=0, group=2,
                                   material=m["motor"], rgba=[0.62, 0.64, 0.68, 1])
             bell.mass = 0
+            led = drone.add_geom(type=mj.mjtGeom.mjGEOM_SPHERE, pos=[g.pos[0], g.pos[1], g.pos[2] - h - 0.004],
+                                 size=[0.005, 0, 0], contype=0, conaffinity=0, group=2,
+                                 material=m["glow_green"] if g.pos[0] > 0 else m["glow_red"])
+            led.castshadow = False
         elif g.name.startswith("rotor"):
             g.rgba = [0.08, 0.08, 0.09, 0.0]
             hub = [g.pos[0], g.pos[1], g.pos[2] + 0.002]

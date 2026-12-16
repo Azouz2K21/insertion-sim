@@ -73,12 +73,26 @@ python tools/swap_replay.py out/swap/1/run.jsonl   # only the replay of a log
 - prints a table of the steps (start, end, duration, timeout) and the checks (peak, last, limit, ok or the time it first failed);
 - exits 0 only if the sequence is done, deterministic and every check passed.
 
-`--save` copies the result, the summary and the replay into `results/swap/` (about 3 MB) for `--offline`.
+`tools/swap.py` also renders `two-arm-swap.mp4` with `tools/swap_video.py` (`--no-video` skips it). `--save` copies the result, the summary, the replay and the video into `results/swap/` (about 13 MB) for `--offline`.
 
-`tools/swap_replay.py` turns the JSON-lines log (the same hello, state and event lines as `--live`) into `replay.gif` (960 x 544, 10 fps, one 127-colour palette, under 2 MB) and `replay.mp4` next to it. The 3D view is on the left and a status panel on the right: the step list with durations, latch button travel against its thresholds, both batteries' charge and the checks. While the latch button is pressed, and for a moment after the latch releases or ticks back in, a zoomed inset shows the button, and the GIF slows from 5x to 1x sim speed.
+`tools/swap_replay.py` turns the JSON-lines log (the same hello, state and event lines as `--live`) into `replay.gif` (960 x 544, 10 fps, one 127-colour palette, under 2 MB) and `replay.mp4` next to it. The 3D view is on the left and a status panel on the right: the step list with durations, latch button travel against its thresholds, both batteries' charge and the checks. While the latch button is pressed, and for a moment after the latch releases or ticks back in, a zoomed inset shows the button, and the GIF slows from 6x to 1x sim speed.
 
 ![Replay of seed 1](../results/swap/replay.gif)
 
+`python tools/swap_video.py out/swap/1/run.jsonl` writes `results/swap/two-arm-swap.mp4`: 1920 x 1080 at 30 fps, about 40 s, under 10 MB. The camera follows each step, the clip slows to real time around the latch release and the tick, and an overlay names the step and shows both batteries and the latch button. `--stills 27,72` writes PNG stills at those sim times instead, `--size 1280x720` a smaller frame.
+
+## Rendering
+
+Every view (the dashboard's stream, the replay, the video, `tools/stills.py`) draws the cell through `tools/look.py`, a render-only layer: it loads the model XML with `MjSpec`, adds lights, textures, materials and visual geoms (`contype` and `conaffinity` 0, on existing bodies, no joints, no mass), and compiles a copy used only for drawing. The Rust binary loads the XML itself, so the physics and the run hashes do not change; the body list and the qpos layout are the same in both models, which `tools/tests/test_look.py` checks.
+
+- Lights: a key spot light split into three shadow casters a little apart, so shadow edges are soft in three steps; a top, a fill and a cool rim light without shadows; almost no headlight. 8192 shadow maps and 8x multisampling.
+- Scene: polished concrete floor with saw-cut joints, hazard tape round the arms' reach, a welded mesh fence, a hall with cladding, windows and steel columns, distance fog and horizon haze.
+- Materials: powder-coated plinths and rack (vents, status lights, an aluminium top), brushed aluminium stand tops, rubber pad and finger pads, battery labels, a carbon-weave drone frame, motor bells and two-blade propellers. During takeoff the blades turn and a blur disc fades in (the model's blade poses are moved per frame; physics never sees them).
+- Textures are made in the code with numpy and Pillow (no image files).
+- Presets: `full` for the video and stills, `replay` (one shadow) for the GIF, `live` (2048 shadow map, one shadow, 4x multisampling) for the stream. The stream reached its frame-rate cap before and after the change (about 17.5 fps at the default 18, 57 at `--fps 60`) on an RTX 3070.
+
+Limits of MuJoCo's OpenGL renderer: shadow maps are hard-edged (the soft edge comes from the split key light), there is no global illumination or ambient occlusion, and a reflective floor mirrored the fence and walls almost at full strength even at a reflectance of 0.005, so the floor is matte with a specular sheen.
+
 ## Tests
 
-`python -m pytest tools/tests/test_live.py tools/tests/test_swap.py tools/tests/test_swap_replay.py`: protocol checks on the hello and the states, command checking and forwarding (params, faults, pause, speed, restart), the late-joiner backlog, SSE and MJPEG framing, the HTTP endpoints, the mock's kinematics against its MuJoCo model and frame rendering with a stand-in renderer. The camera presets find their targets in `models/swap_cell.xml`. `swap.py` runs on the mock twice and checks the comparison, the tables and `--offline`, and the replay's press windows, frame timing, size and inset are checked with a stand-in renderer. They run on the mock without a browser and skip the MuJoCo parts when it is not installed.
+`python -m pytest tools/tests/test_live.py tools/tests/test_swap.py tools/tests/test_swap_replay.py`: protocol checks on the hello and the states, command checking and forwarding (params, faults, pause, speed, restart), the late-joiner backlog, SSE and MJPEG framing, the HTTP endpoints, the mock's kinematics against its MuJoCo model and frame rendering with a stand-in renderer. The camera presets find their targets in `models/swap_cell.xml`. `swap.py` runs on the mock twice and checks the comparison, the tables and `--offline`, and the replay's press windows, frame timing, size and inset are checked with a stand-in renderer. `tools/tests/test_look.py` checks that the look keeps the bodies, joints, masses and qpos of the XML, that what it adds never collides, that the propellers turn in the render model only, and renders a frame where OpenGL is available. They run on the mock without a browser and skip the MuJoCo parts when it is not installed.
