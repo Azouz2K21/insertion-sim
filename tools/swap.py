@@ -178,7 +178,7 @@ def main(argv=None) -> int:
         print((folder / "run.log").read_text(encoding="utf-8"))
         sys.exit(f"no run.jsonl in {folder}: the run failed (exit {first['exit']})")
     res = result(args.seed, folder, first, repeat, args.mock)
-    (folder / "result.json").write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+    (folder / "result.json").write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8", newline="\n")
     gif = None
     if not args.no_render:
         import swap_replay  # needs MuJoCo and imageio (tools/requirements-viz.txt)

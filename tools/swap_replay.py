@@ -103,7 +103,7 @@ def font(size: int, bold: bool = False):
 
 def pretty(name: str) -> str:
     """A name to read: spaces for underscores, without a unit suffix."""
-    return re.sub(r"_(mm|n|nm|pct|kg|deg|s)$", "", name, flags=re.IGNORECASE).replace("_", " ")
+    return re.sub(r"(_(per|mm|n|nm|pct|kg|deg|m|s))+$", "", name, flags=re.IGNORECASE).replace("_", " ")
 
 
 class Panel:
