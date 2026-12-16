@@ -1,9 +1,12 @@
 //! The battery swap: both arms, grippers, latches, charge, flight and the eight-step sequence, one control period at a time.
 
 use crate::arm::{ArmCtl, Gripper, Kinematics, RobotToml, Tuning, JOINTS, OPEN_M};
+use crate::charge::{self, Charge};
+use crate::fidelity::Fidelity;
 use crate::flight::{self, Flight};
 use crate::frames::{error, shifted};
-use crate::latch::{Change, Latch};
+use crate::grip::Watch;
+use crate::latch::{tooth_in_notch, Change, Latch};
 use crate::sequencer::{Event as SeqEvent, Phase, Sequencer, Step};
 use crate::world::{Cat, Contacts, Inputs, World, A, B};
 use nalgebra::{Isometry3, Translation3, Vector3};
@@ -24,10 +27,29 @@ const FAST_M_S: f64 = 0.25;
 const SLOW_M_S: f64 = 0.08;
 const PRESS_M_S: f64 = 0.02;
 const TURN_RAD_S: f64 = 0.5;
+/// Arm B stops a press when the button pushes back harder than this for 20 ms, N (high fidelity; the check stops at
+/// 30 N; the nub's first touch alone gives a shorter spike).
+pub const PRESS_GUARD_N: f64 = 20.0;
+const PRESS_GUARD_S: f64 = 0.02;
+/// Damping of each finger joint in both cells, N s/m.
+const FINGER_DAMPING: f64 = 1000.0;
+/// Travel a jammed button still has, m: short of the 2.5 mm the tooth needs to clear the lip.
+pub const JAM_TRAVEL: f64 = 0.0015;
+/// Joint names for messages.
+const JOINT_NAMES: [&str; JOINTS] = [
+    "shoulder pan",
+    "shoulder lift",
+    "elbow",
+    "wrist 1",
+    "wrist 2",
+    "wrist 3",
+];
 
 /// Settings a run (or the live dashboard) can change.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
+    /// Device model fidelity, fixed for a run; robot.toml's when None.
+    pub fidelity: Option<Fidelity>,
     /// Scales every arm speed.
     pub speed_scale: f64,
     /// TCP pose error to twist, 1/s.
@@ -81,7 +103,7 @@ pub const PARAM_SPECS: [ParamSpec; 7] = [
         min: 1.0,
         max: 6.0,
         unit: "mm",
-        desc: "how far arm B pushes the latch button; the latch frees past 3 mm",
+        desc: "how far arm B pushes the latch button; the tooth clears the lip past 2.5 mm (3 mm at ideal fidelity)",
     },
     ParamSpec {
         name: "insert_speed_mm_s",
@@ -95,7 +117,7 @@ pub const PARAM_SPECS: [ParamSpec; 7] = [
         min: 0.1,
         max: 10.0,
         unit: "%/s",
-        desc: "charge rate in the rack, time-compressed",
+        desc: "charge rate in the rack, time-compressed (high fidelity: of the constant-current phase)",
     },
     ParamSpec {
         name: "hover_m",
@@ -144,6 +166,7 @@ impl Params {
 impl Default for Params {
     fn default() -> Params {
         Params {
+            fidelity: None,
             speed_scale: 1.0,
             tip_gain_per_s: 8.0,
             grip_force_n: 40.0,
@@ -351,6 +374,34 @@ pub struct Metrics {
     pub release_gap_m: Option<f64>,
     pub lift_m: f64,
     pub peak_grip_n: [f64; 2],
+    /// Largest slip on the pads per held object (drone, battery 1, battery 2), m.
+    pub max_slip_m: [f64; 3],
+    /// Least friction margin (capacity over use) per held object while the pads alone hold it.
+    pub min_grip_margin: [f64; 3],
+    /// Largest following error per arm, rad.
+    pub max_following_rad: [f64; 2],
+    /// Joint of each arm's largest following error.
+    pub following_joint: [usize; 2],
+    /// Least manipulability per arm along the path it took.
+    pub min_manipulability: [f64; 2],
+    /// Button force when each latch let go, N.
+    pub latch_release_n: [Option<f64>; 2],
+    /// Largest button force while each tooth rode in under the lip, N.
+    pub latch_engage_n: [Option<f64>; 2],
+    /// Sim time each battery first drew charge, s.
+    pub charge_start_s: [Option<f64>; 2],
+    /// Largest charge current per battery, A.
+    pub peak_charge_a: [f64; 2],
+}
+
+impl Metrics {
+    fn new() -> Metrics {
+        Metrics {
+            min_grip_margin: [f64::INFINITY; 3],
+            min_manipulability: [f64::INFINITY; 2],
+            ..Metrics::default()
+        }
+    }
 }
 
 /// Severity of an event.
@@ -373,6 +424,7 @@ pub struct Note {
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub tracking_m: f64,
+    pub following_rad: f64,
     pub button_n: f64,
     pub drone_contact_n: f64,
     pub release_gap_m: f64,
@@ -391,6 +443,7 @@ pub struct Check {
 
 /// The whole cell and its sequence.
 pub struct Swap {
+    pub fidelity: Fidelity,
     pub world: World,
     pub arms: [ArmCtl; 2],
     pub grippers: [Gripper; 2],
@@ -419,6 +472,16 @@ pub struct Swap {
     failed: Vec<&'static str>,
     /// Each button is pushed in (for its event).
     pressed: [bool; 2],
+    /// Grip on what each arm holds (high fidelity).
+    pub grip: [Watch; 2],
+    /// Charger state of each battery (high fidelity).
+    pub charge: [Charge; 2],
+    /// Each battery should be latched in the drone now; watched every period.
+    expect_latched: [bool; 2],
+    /// Joint angles the velocity commands lead to, per arm.
+    follow_ref: [[f64; JOINTS]; 2],
+    /// How long the pressed button has pushed back over the guard, s.
+    press_over_s: f64,
 }
 
 fn tuning(p: &Params) -> Tuning {
@@ -438,11 +501,14 @@ pub const HOME_SEEDS: [[f64; JOINTS]; 2] = [
 impl Swap {
     /// The cell at its start: arms home, drone on the arrival stand moved by the seed (up to 3 mm and 1 degree).
     pub fn new(models: &Path, seed: u64, params: Params, limits: Limits) -> Result<Swap, String> {
-        let mut world = World::load(&models.join("swap_cell.xml"))?;
-        let robot = RobotToml::parse(
-            &std::fs::read_to_string(models.join("robot.toml"))
-                .map_err(|e| format!("robot.toml: {e}"))?,
-        )?;
+        let text = std::fs::read_to_string(models.join("robot.toml"))
+            .map_err(|e| format!("robot.toml: {e}"))?;
+        let fidelity = match params.fidelity {
+            Some(f) => f,
+            None => crate::fidelity::from_robot_toml(&text)?,
+        };
+        let mut world = World::load(&models.join(fidelity.model()))?;
+        let robot = RobotToml::parse(&text)?;
         let mut draw = SeededRng::new(seed, Stream::Randomize);
         let shift = Vector3::new(
             draw.uniform([-0.003, 0.003]),
@@ -473,18 +539,26 @@ impl Swap {
             closing: false,
             force_n: params.grip_force_n,
         };
+        let latch = match fidelity {
+            Fidelity::Ideal => [Latch::engaged(), Latch::default()],
+            Fidelity::High => [0, 1].map(|k| Latch {
+                engaged: tooth_in_notch(&world.tooth_in_drone(k)),
+                ..Latch::default()
+            }),
+        };
         let mut swap = Swap {
+            fidelity,
             pad_z: world.site("pad_drone")?.translation.z,
             start_z: world.body(world.drone).translation.z,
             world,
             arms,
             grippers: [grip; 2],
             seq,
-            latch: [Latch::engaged(), Latch::default()],
+            latch,
             soc: SOC_START,
             params,
             faults: Vec::new(),
-            metrics: Metrics::default(),
+            metrics: Metrics::new(),
             contacts: Contacts::default(),
             drone_state: DroneState::Standing,
             flight: None,
@@ -498,6 +572,11 @@ impl Swap {
             notes: Vec::new(),
             failed: Vec::new(),
             pressed: [false; 2],
+            grip: [Watch::default(); 2],
+            charge: [Charge::default(); 2],
+            expect_latched: [true, false],
+            follow_ref: qs,
+            press_over_s: 0.0,
         };
         swap.sequence_events(events)?;
         Ok(swap)
@@ -544,6 +623,13 @@ impl Swap {
         );
         match fault {
             Fault::StuckJointB => self.world.set_joint_locked(B, 2, on),
+            Fault::LatchStuck if self.fidelity == Fidelity::High => {
+                // A battery latched in the drone: its button jams 1.5 mm in, or where it is if pressed further.
+                for (k, latched) in self.latched().into_iter().enumerate() {
+                    let travel = JAM_TRAVEL.max(self.world.button_travel(k));
+                    self.world.jam_button(k, (on && latched).then_some(travel));
+                }
+            }
             Fault::LatchStuck => self.latch.iter_mut().for_each(|l| l.stuck = on),
             Fault::GripSlipA => {
                 self.world.set_pad_friction(A, if on { 0.05 } else { 1.0 });
@@ -610,6 +696,9 @@ impl Swap {
         self.action_timer = 0.0;
         match action {
             Action::Move(arm, to, speed) => {
+                if let Target::Button(k) = to {
+                    self.expect_latched[k] = false;
+                }
                 let goal = self.target(arm, to)?;
                 let v = self.speed(speed);
                 self.arms[arm].move_to(goal, self.t, v, TURN_RAD_S * self.params.speed_scale);
@@ -619,6 +708,7 @@ impl Swap {
                 if let Some((o, _)) = self.held[arm].take() {
                     let eq = self.grasp_eq(arm, o);
                     self.world.unweld(eq);
+                    self.grip[arm].stop();
                     if o == Object::Drone {
                         self.drone_state = DroneState::Released;
                         let gap = self.world.body(self.world.drone).translation.z - self.pad_z;
@@ -651,14 +741,80 @@ impl Swap {
         }
     }
 
-    fn latched(&self) -> [bool; 2] {
-        let l = self.world.latch;
-        [self.world.active(l[0]), self.world.active(l[1])]
+    /// Which batteries are latched in the drone: by weld at ideal fidelity, by the tooth at high.
+    pub fn latched(&self) -> [bool; 2] {
+        match self.fidelity {
+            Fidelity::Ideal => {
+                let l = self.world.latch;
+                [self.world.active(l[0]), self.world.active(l[1])]
+            }
+            Fidelity::High => [self.latch[0].engaged, self.latch[1].engaged],
+        }
+    }
+
+    /// Whether arm B holds battery k: by weld at ideal fidelity, in its closed hand at high.
+    pub fn holds_battery(&self, k: usize) -> bool {
+        match self.fidelity {
+            Fidelity::Ideal => self.world.active(self.world.grasp_b[k]),
+            Fidelity::High => matches!(self.held[B], Some((Object::Battery(b), _)) if b == k),
+        }
+    }
+
+    /// Grasps held now: arm A the drone, arm B battery 1, arm B battery 2.
+    pub fn grasps(&self) -> [bool; 3] {
+        match self.fidelity {
+            Fidelity::Ideal => {
+                let w = &self.world;
+                [
+                    w.active(w.grasp_a),
+                    w.active(w.grasp_b[0]),
+                    w.active(w.grasp_b[1]),
+                ]
+            }
+            Fidelity::High => [
+                self.held[A].is_some(),
+                self.holds_battery(0),
+                self.holds_battery(1),
+            ],
+        }
+    }
+
+    /// The button has pushed back harder than the press guard for long enough.
+    fn pushed_back(&mut self, k: usize) -> bool {
+        self.press_over_s = if self.contacts.button_n[k] > PRESS_GUARD_N {
+            self.press_over_s + PERIOD
+        } else {
+            0.0
+        };
+        self.press_over_s >= PRESS_GUARD_S
+    }
+
+    /// Pose of an object in an arm's tool frame.
+    fn in_tool(&self, arm: usize, o: Object) -> Isometry3<f64> {
+        self.world.body(self.world.tool(arm)).inverse() * self.object_pose(o)
     }
 
     /// Whether the running action is done; an error stops the sequence.
     fn poll(&mut self, action: Action) -> Result<bool, String> {
         Ok(match action {
+            Action::Move(arm, Target::Button(k), _)
+                if self.fidelity == Fidelity::High
+                    && self.pushed_back(k)
+                    && !self.arms[arm].idle(self.t) =>
+            {
+                let q = self.world.q(arm);
+                self.arms[arm].hold_here(&q);
+                let f = self.contacts.button_n[k];
+                self.note(
+                    format!(
+                        "arm {} stops pressing: battery {} button pushes back with {f:.0} N",
+                        arm_name(arm),
+                        k + 1
+                    ),
+                    Level::Warn,
+                );
+                true
+            }
             Action::Move(arm, ..) => self.arms[arm].idle(self.t),
             Action::Grasp(arm, o) => {
                 let want = match o {
@@ -671,7 +827,9 @@ impl Swap {
                     .iter()
                     .all(|v| v.abs() < 0.002);
                 let both = self.contacts.pads[arm].iter().all(|&p| p == Some(want));
-                self.action_timer = if both && still {
+                let squeezed = self.fidelity == Fidelity::Ideal
+                    || self.contacts.pad_normal_n[arm] > 1.6 * self.grippers[arm].force_n;
+                self.action_timer = if both && still && squeezed {
                     self.action_timer + PERIOD
                 } else {
                     0.0
@@ -685,19 +843,32 @@ impl Swap {
                         Object::Battery(k) => (self.world.grasp_b[k], self.world.battery[k]),
                     };
                     let tool = self.world.tool(arm);
-                    if !(arm == A && self.faults.contains(&Fault::GripSlipA)) {
-                        self.world.weld(eq, tool, b2);
-                    }
+                    let text = match self.fidelity {
+                        Fidelity::Ideal => {
+                            if !(arm == A && self.faults.contains(&Fault::GripSlipA)) {
+                                self.world.weld(eq, tool, b2);
+                            }
+                            format!("arm {} holds the {}", arm_name(arm), object_name(o))
+                        }
+                        Fidelity::High => {
+                            self.grip[arm].start(self.in_tool(arm, o));
+                            format!(
+                                "arm {} holds the {} by friction, {:.0} N on its pads",
+                                arm_name(arm),
+                                object_name(o),
+                                self.contacts.pad_normal_n[arm]
+                            )
+                        }
+                    };
                     if o == Object::Drone {
                         self.drone_state = DroneState::Held;
                     }
-                    self.note(
-                        format!("arm {} holds the {}", arm_name(arm), object_name(o)),
-                        Level::Info,
-                    );
+                    self.note(text, Level::Info);
                     return Ok(true);
                 }
-                if self.t - self.action_start > 3.0 {
+                // Fingers close at grip force over their damping: a light grip takes longer to close.
+                let closing_s = OPEN_M * FINGER_DAMPING / self.grippers[arm].force_n;
+                if self.t - self.action_start > (1.0 + closing_s).max(3.0) {
                     return Err(format!(
                         "arm {} could not grasp the {}",
                         arm_name(arm),
@@ -712,6 +883,9 @@ impl Swap {
                     Cond::LatchReleased(k) => !self.latch[k].engaged,
                     Cond::LatchEngaged(k) => self.latch[k].engaged,
                 };
+                if let (true, Cond::LatchEngaged(k)) = (held, cond) {
+                    self.expect_latched[k] = true;
+                }
                 if !held && self.t - self.action_start > timeout {
                     return Err(match cond {
                         Cond::LatchReleased(k) => {
@@ -857,10 +1031,34 @@ impl Swap {
 
     fn after_period(&mut self) {
         for k in 0..2 {
-            let change =
-                self.latch[k].update(self.world.button_travel(k), self.world.seat_error(k));
+            let change = match self.fidelity {
+                Fidelity::Ideal => {
+                    self.latch[k].update(self.world.button_travel(k), self.world.seat_error(k))
+                }
+                Fidelity::High => self.latch_by_tooth(k),
+            };
             let eq = self.world.latch[k];
             match change {
+                Some(Change::Released) if self.fidelity == Fidelity::High => {
+                    let f = self.contacts.button_n[k];
+                    self.metrics.latch_release_n[k] = Some(f);
+                    self.note(
+                        format!(
+                            "battery {} latch released (tooth below the lip, button {:.1} mm in, {f:.1} N)",
+                            k + 1,
+                            self.world.button_travel(k) * 1000.0
+                        ),
+                        Level::Info,
+                    );
+                }
+                Some(Change::Engaged) if self.fidelity == Fidelity::High => self.note(
+                    format!(
+                        "battery {} latch engaged (tooth snapped into the notch, seated within {:.2} mm)",
+                        k + 1,
+                        self.world.seat_error(k) * 1000.0
+                    ),
+                    Level::Info,
+                ),
                 Some(Change::Released) => {
                     self.world.unweld(eq);
                     self.note(
@@ -888,10 +1086,17 @@ impl Swap {
             } else if travel < 0.0003 {
                 self.pressed[k] = false;
             }
-            if self.in_slot(k) {
-                self.soc[k] = (self.soc[k] + self.params.charge_rate_pct_s * PERIOD).min(100.0);
+            match self.fidelity {
+                Fidelity::Ideal => {
+                    if self.in_slot(k) {
+                        self.soc[k] =
+                            (self.soc[k] + self.params.charge_rate_pct_s * PERIOD).min(100.0);
+                    }
+                }
+                Fidelity::High => self.charge_by_contact(k),
             }
         }
+        self.watch();
         if self.drone_state == DroneState::Held && self.slipped() {
             self.drone_state = DroneState::Dropped;
         }
@@ -909,6 +1114,102 @@ impl Swap {
         self.check_limits();
         if self.seq.phase == Phase::Running {
             if let Err(why) = self.advance() {
+                self.stop(why);
+            }
+        }
+    }
+
+    /// Latch state from where the tooth is (high fidelity); the change, if any.
+    fn latch_by_tooth(&mut self, k: usize) -> Option<Change> {
+        let now = tooth_in_notch(&self.world.tooth_in_drone(k));
+        let riding = !now && self.seq.step == 5 && self.world.seat_error(k) < crate::latch::IN_BAY;
+        if riding {
+            let m = &mut self.metrics.latch_engage_n[k];
+            *m = Some(m.unwrap_or(0.0).max(self.contacts.button_n[k]));
+        }
+        let was = std::mem::replace(&mut self.latch[k].engaged, now);
+        match (was, now) {
+            (true, false) => Some(Change::Released),
+            (false, true) => Some(Change::Engaged),
+            _ => None,
+        }
+    }
+
+    /// Charge through the rack's contacts on the CC-CV curve (high fidelity).
+    fn charge_by_contact(&mut self, k: usize) {
+        let touching = self.contacts.charger_n[k] >= charge::CONTACT_N;
+        let speedup = charge::speedup(self.params.charge_rate_pct_s);
+        self.soc[k] = self.charge[k].step(self.soc[k], touching, PERIOD, speedup);
+        let i = self.charge[k].current_a;
+        let m = &mut self.metrics;
+        m.peak_charge_a[k] = m.peak_charge_a[k].max(i);
+        if i > 0.0 && m.charge_start_s[k].is_none() && self.seq.step > 0 {
+            m.charge_start_s[k] = Some(self.t);
+            self.note(
+                format!(
+                    "battery {} charging: {:.1} N on the charger contacts, {i:.1} A",
+                    k + 1,
+                    self.contacts.charger_n[k]
+                ),
+                Level::Info,
+            );
+        }
+    }
+
+    /// Every period: grip slip and margin, latches that should hold, joint following errors and manipulability.
+    fn watch(&mut self) {
+        for arm in [A, B] {
+            if let (Some((o, _)), Fidelity::High) = (self.held[arm], self.fidelity) {
+                let rel = self.in_tool(arm, o);
+                let c = &self.contacts;
+                let (used, cap) = (c.pad_friction_n[arm], c.pad_capacity_n[arm]);
+                self.grip[arm].update(&rel, used, cap);
+                let i = match o {
+                    Object::Drone => 0,
+                    Object::Battery(k) => 1 + k,
+                };
+                // The margin counts while the pads alone hold the object, not while it also rests or slides on
+                // something (stand, pad, rails, rack) or the other arm works on it.
+                let free = match o {
+                    Object::Drone => {
+                        c.drone_env_n < 1e-6
+                            && c.grip_n[B] < 1e-6
+                            && c.button_n.iter().all(|&f| f < 1e-6)
+                    }
+                    Object::Battery(k) => c.battery_env_n[k] < 1e-6 && c.battery_drone_n[k] < 1e-6,
+                };
+                let m = &mut self.metrics;
+                m.max_slip_m[i] = m.max_slip_m[i].max(self.grip[arm].slip_m);
+                if free {
+                    m.min_grip_margin[i] = m.min_grip_margin[i].min(self.grip[arm].margin);
+                }
+            }
+            let q = self.world.q(arm);
+            let m = self.arms[arm].kin.manipulability(&q);
+            self.metrics.min_manipulability[arm] = self.metrics.min_manipulability[arm].min(m);
+            let cmd = self.arms[arm].command;
+            let mut worst = (0.0, 0);
+            for j in 0..JOINTS {
+                self.follow_ref[arm][j] += cmd[j] * PERIOD;
+                let e = (self.follow_ref[arm][j] - q[j]).abs();
+                if e > worst.0 {
+                    worst = (e, j);
+                }
+            }
+            if worst.0 > self.metrics.max_following_rad[arm] {
+                self.metrics.max_following_rad[arm] = worst.0;
+                self.metrics.following_joint[arm] = worst.1;
+            }
+        }
+        for k in 0..2 {
+            if self.expect_latched[k] && !self.latch[k].engaged && self.seq.phase == Phase::Running
+            {
+                let why = format!(
+                    "battery {} latch opened without a press (button {:.1} mm in)",
+                    k + 1,
+                    self.world.button_travel(k) * 1000.0
+                );
+                self.note(why.clone(), Level::Error);
                 self.stop(why);
             }
         }
@@ -960,6 +1261,12 @@ impl Swap {
                 "mm",
                 l.tracking_m * 1000.0,
                 m.max_tracking_m[0].max(m.max_tracking_m[1]) * 1000.0,
+            ),
+            at_most(
+                "max_following_error_mrad",
+                "mrad",
+                l.following_rad * 1000.0,
+                m.max_following_rad[0].max(m.max_following_rad[1]) * 1000.0,
             ),
             at_most("arm_contacts", "contacts", 0.0, m.arm_contacts as f64),
             at_most("drone_drops", "drops", 0.0, m.drops as f64),
@@ -1017,6 +1324,17 @@ impl Swap {
                 ));
             }
         }
+        for arm in [A, B] {
+            if m.max_following_rad[arm] > l.following_rad {
+                self.stop(format!(
+                    "arm {} tracking error: {} joint {:.1} mrad behind its command, over {:.1} mrad",
+                    arm_name(arm),
+                    JOINT_NAMES[m.following_joint[arm]],
+                    m.max_following_rad[arm] * 1000.0,
+                    l.following_rad * 1000.0
+                ));
+            }
+        }
         if m.arm_contacts > 0 {
             self.stop("arms A and B touched".into());
         }
@@ -1036,6 +1354,8 @@ impl Swap {
     }
 
     fn advance(&mut self) -> Result<(), String> {
+        // Slower arm moves get longer timeouts; faster ones keep theirs (grasps and waits do not speed up).
+        self.seq.timeout_scale = (1.0 / self.params.speed_scale).max(1.0);
         let done = match self.seq.current().copied() {
             Some(a) => self.poll(a)?,
             None => false,
@@ -1061,6 +1381,11 @@ fn merge(a: Contacts, b: Contacts) -> Contacts {
         pads,
         grip_n: b.grip_n,
         battery_env_n: b.battery_env_n,
+        pad_normal_n: b.pad_normal_n,
+        pad_friction_n: b.pad_friction_n,
+        pad_capacity_n: b.pad_capacity_n,
+        charger_n: b.charger_n,
+        battery_drone_n: b.battery_drone_n,
     }
 }
 
@@ -1100,41 +1425,87 @@ mod tests {
         }
     }
 
+    /// Drive an arm's rate control through `moves` (pose, speed) on kinematics alone; the lowest manipulability met.
+    fn walk(s: &mut Swap, arm: usize, moves: &[(Isometry3<f64>, f64)]) -> f64 {
+        let mut q = s.world.q(arm);
+        let (mut t, mut worst) = (0.0, f64::INFINITY);
+        for (i, (to, v)) in moves.iter().enumerate() {
+            s.arms[arm].move_to(*to, t, *v, TURN_RAD_S);
+            while !s.arms[arm].idle(t) || error(to, &s.arms[arm].kin.tcp(&q)).norm() > 1e-4 {
+                s.arms[arm].update(t, &q, PERIOD);
+                for (qj, c) in q.iter_mut().zip(s.arms[arm].command) {
+                    *qj += c * PERIOD;
+                }
+                t += PERIOD;
+                worst = worst.min(s.arms[arm].kin.manipulability(&q));
+                assert!(t < 200.0, "arm {} never reached move {i}", arm_name(arm));
+            }
+        }
+        worst
+    }
+
     #[test]
     fn every_station_pose_is_reachable_away_from_singularities() {
-        let s = swap();
+        // The ideal cell keeps its pad pose, where arm A's wrist is singular; the high cell turns the pad 45 degrees.
+        let mut s = swap();
+        assert_eq!(s.fidelity, Fidelity::High);
         let w = &s.world;
         let site = |n: &str| w.site(n).unwrap();
         let drone = w.body(w.drone);
-        let at = |station: &str, n: &str| site(station) * drone.inverse() * site(n);
-        let battery = w.body(w.battery[0]);
-        let in_slot = site("slot_1") * battery.inverse() * site("bat1_carry");
+        // A pose on the drone, with the drone moved to a station.
+        let at = |station: &str, p: Isometry3<f64>| site(station) * drone.inverse() * p;
         let up = |p: Isometry3<f64>, dz: f64| shifted(&p, Vector3::z() * dz);
-        let a = [
-            site("drone_grip"),
-            at("swap_drone", "drone_grip"),
-            at("pad_drone", "drone_grip"),
-            site("home_a"),
+        let (fast, slow, press) = (FAST_M_S, SLOW_M_S, PRESS_M_S);
+        let grip = site("drone_grip");
+        let lifted = up(grip, 0.06);
+        let pad = up(at("pad_drone", grip), 0.0005);
+        let a = vec![
+            (grip * Translation3::new(0.0, 0.0, -0.12), fast),
+            (grip, slow),
+            (lifted, slow),
+            (at("swap_drone", lifted), fast),
+            (up(at("pad_drone", lifted), 0.1), fast),
+            (pad, slow),
+            (shifted(&pad, pad.rotation * Vector3::z() * -0.15), slow),
+            (site("home_a"), fast),
         ];
-        let b = [
-            at("swap_drone", "bat1_press"),
-            up(at("swap_drone", "bat1_carry"), 0.08),
-            up(in_slot, 0.08),
-            site("bat2_carry"),
-            site("home_b"),
+        let press_at = at("swap_drone", site("bat1_press"));
+        let seat = at("swap_drone", w.bay_seat());
+        let out = shifted(&press_at, seat.rotation * Vector3::x() * 0.15);
+        // Arm B's TCP on battery 1 where it takes it, and the same on battery 2 in the bay.
+        let tcp_on_battery = w.body(w.battery[0]).inverse() * site("bat1_press");
+        let in_bay = seat * tcp_on_battery;
+        let in_slot = site("slot_1") * tcp_on_battery;
+        let b = vec![
+            (press_at * Translation3::new(0.0, 0.0, -0.08), fast),
+            (press_at, press),
+            (out, press),
+            (up(out, 0.08), slow),
+            (up(in_slot, 0.23), fast),
+            (up(in_slot, 0.001), slow),
+            (up(in_slot, 0.08), slow),
+            (
+                site("bat2_carry") * Translation3::new(0.0, 0.0, -0.08),
+                fast,
+            ),
+            (site("bat2_carry"), slow),
+            (up(site("bat2_carry"), 0.25), fast),
+            (
+                up(shifted(&in_bay, seat.rotation * Vector3::x() * 0.15), 0.08),
+                fast,
+            ),
+            (shifted(&in_bay, seat.rotation * Vector3::x() * 0.15), slow),
+            (in_bay, press),
+            (up(in_bay, 0.08), slow),
+            (site("home_b"), fast),
         ];
-        for (arm, targets) in [(A, a.to_vec()), (B, b.to_vec())] {
-            let kin = &s.arms[arm].kin;
-            for (i, t) in targets.iter().enumerate() {
-                let q = kin.ik(t, HOME_SEEDS[arm]);
-                let q = q.unwrap_or_else(|| panic!("arm {} pose {i} out of reach", arm_name(arm)));
-                let m = kin.manipulability(&q);
-                assert!(
-                    m > 0.02,
-                    "arm {} pose {i}: manipulability {m:.4}",
-                    arm_name(arm)
-                );
-            }
+        for (arm, moves) in [(A, a), (B, b)] {
+            let m = walk(&mut s, arm, &moves);
+            assert!(
+                m > 0.02,
+                "arm {}: manipulability {m:.4} on its path",
+                arm_name(arm)
+            );
         }
     }
 
@@ -1175,5 +1546,88 @@ mod tests {
         assert!(Fault::ALL
             .iter()
             .all(|f| Fault::from_name(f.name()) == Some(*f)));
+    }
+
+    /// Run control periods until the sequence ends or `t_max` s, switching `fault` on at its time.
+    fn run_until(s: &mut Swap, fault: Option<(Fault, f64)>, t_max: f64) {
+        let mut pending = fault;
+        while !s.over() && s.t < t_max {
+            if let Some((f, _)) = pending.filter(|(_, at)| s.t >= *at) {
+                s.set_fault(f, true);
+                pending = None;
+            }
+            s.period();
+        }
+    }
+
+    #[test]
+    fn a_latch_that_opens_unpressed_stops_the_run() {
+        let mut s = swap();
+        s.period();
+        assert!(s.latched()[0] && !s.over());
+        s.world.set_button_travel(0, 0.006);
+        s.period();
+        assert!(s.over(), "still running");
+        assert!(
+            s.seq
+                .reason
+                .contains("battery 1 latch opened without a press"),
+            "{}",
+            s.seq.reason
+        );
+    }
+
+    #[test]
+    fn a_slippery_hand_drops_the_drone_through_friction() {
+        let mut s = swap();
+        s.set_fault(Fault::GripSlipA, true);
+        run_until(&mut s, None, 20.0);
+        assert!(s.seq.reason.contains("dropped"), "{}", s.seq.reason);
+        assert_eq!(s.metrics.drops, 1);
+    }
+
+    #[test]
+    fn a_jammed_button_stops_the_press_under_the_force_limit() {
+        let mut s = swap();
+        s.set_fault(Fault::LatchStuck, true);
+        run_until(&mut s, None, 40.0);
+        assert!(
+            s.seq.reason.contains("battery 1 latch did not release"),
+            "{}",
+            s.seq.reason
+        );
+        assert!(s.metrics.peak_button_n[0] < s.limits.button_n && s.latched()[0]);
+    }
+
+    #[test]
+    fn a_stuck_elbow_stops_on_its_following_error_before_the_drone_force_limit() {
+        // Ideal cell, arm B's elbow seized while the battery slides out: the welded grip pushes on the drone.
+        let ideal = || {
+            let models = default_models();
+            let p = Params {
+                fidelity: Some(Fidelity::Ideal),
+                ..Params::default()
+            };
+            Swap::new(&models, 1, p, limits(&models).unwrap()).unwrap()
+        };
+        let mut before = ideal();
+        before.limits.following_rad = f64::INFINITY;
+        run_until(&mut before, Some((Fault::StuckJointB, 28.0)), 40.0);
+        assert!(
+            before.seq.reason.starts_with("contact force on the drone"),
+            "{}",
+            before.seq.reason
+        );
+        let mut after = ideal();
+        run_until(&mut after, Some((Fault::StuckJointB, 28.0)), 40.0);
+        assert!(
+            after
+                .seq
+                .reason
+                .starts_with("arm B tracking error: elbow joint"),
+            "{}",
+            after.seq.reason
+        );
+        assert!(after.metrics.peak_drone_contact_n < 60.0);
     }
 }

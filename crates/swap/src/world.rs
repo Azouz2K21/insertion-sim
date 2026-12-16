@@ -8,6 +8,12 @@ use std::path::Path;
 
 pub const A: usize = 0;
 pub const B: usize = 1;
+/// Id of something the model does not have (the high-fidelity cell has no welds).
+pub const NONE: usize = usize::MAX;
+/// Tooth centre on the button body, m.
+const TOOTH: [f64; 3] = [0.021, 0.0, 0.0205];
+/// Full button travel, m.
+pub const BUTTON_TRAVEL: f64 = 0.006;
 const ARM_JOINTS: [&str; JOINTS] = [
     "shoulder_pan_joint",
     "shoulder_lift_joint",
@@ -57,6 +63,16 @@ pub struct Contacts {
     pub grip_n: [f64; 2],
     /// Total contact force from the stations on each battery, N.
     pub battery_env_n: [f64; 2],
+    /// Normal force on each arm's pads, N.
+    pub pad_normal_n: [f64; 2],
+    /// Friction force each arm's pads carry (sum of magnitudes), N.
+    pub pad_friction_n: [f64; 2],
+    /// Most friction each arm's pads could carry at their normal forces, N.
+    pub pad_capacity_n: [f64; 2],
+    /// Normal force between each battery and the rack's charger contacts, N.
+    pub charger_n: [f64; 2],
+    /// Total contact force between each battery and the drone, N.
+    pub battery_drone_n: [f64; 2],
 }
 
 struct ArmIds {
@@ -99,12 +115,19 @@ pub struct World {
     bay_seat: usize,
     cat: Vec<Cat>,
     pad_friction: [f64; 2],
+    /// Charger contact geom of each rack slot (NONE in the ideal cell).
+    charger: [usize; 2],
+    button_joint: [usize; 2],
 }
 
 fn find(model: &Model, kind: Obj, name: &str) -> Result<usize, String> {
     model
         .id(kind, name)
         .ok_or(format!("swap cell has no {name}"))
+}
+
+fn find_or_none(model: &Model, kind: Obj, name: &str) -> usize {
+    model.id(kind, name).unwrap_or(NONE)
 }
 
 impl World {
@@ -151,6 +174,7 @@ impl World {
         let mut battery_dof = [0; 2];
         let mut button_qpos = [0; 2];
         let mut button = [0; 2];
+        let mut button_joint = [0; 2];
         for k in 0..2 {
             battery[k] = id(Obj::Body, &format!("battery_{}", k + 1))?;
             cat[battery[k]] = Cat::Battery(k);
@@ -158,15 +182,17 @@ impl World {
             cat[button[k]] = Cat::Button(k);
             (battery_qpos[k], battery_dof[k]) = joint(&format!("battery_{}", k + 1))?;
             button_qpos[k] = joint(&format!("button_{}", k + 1))?.0;
+            button_joint[k] = id(Obj::Joint, &format!("button_{}", k + 1))?;
         }
         let (drone_qpos, drone_dof) = joint("drone")?;
+        let eq = |name: &str| find_or_none(&model, Obj::Equality, name);
         let mut world = World {
-            grasp_a: id(Obj::Equality, "grasp_a")?,
-            grasp_b: [
-                id(Obj::Equality, "grasp_b1")?,
-                id(Obj::Equality, "grasp_b2")?,
-            ],
-            latch: [id(Obj::Equality, "latch_1")?, id(Obj::Equality, "latch_2")?],
+            grasp_a: eq("grasp_a"),
+            grasp_b: [eq("grasp_b1"), eq("grasp_b2")],
+            latch: [eq("latch_1"), eq("latch_2")],
+            charger: [1, 2]
+                .map(|i| find_or_none(&model, Obj::Geom, &format!("charger_contact_{i}"))),
+            button_joint,
             rotors: [
                 id(Obj::Site, "rotor0")?,
                 id(Obj::Site, "rotor1")?,
@@ -281,6 +307,12 @@ impl World {
         self.data.forward(&self.model);
     }
 
+    /// Put a battery's button at a travel (m), at rest.
+    pub fn set_button_travel(&mut self, k: usize, travel: f64) {
+        self.data.qpos_mut()[self.button_qpos[k]] = -travel;
+        self.data.forward(&self.model);
+    }
+
     /// Button travel of a battery, m (0 up, 6 mm fully pressed).
     pub fn button_travel(&self, k: usize) -> f64 {
         -self.data.qpos()[self.button_qpos[k]]
@@ -348,9 +380,32 @@ impl World {
         (total, com)
     }
 
-    /// Whether an equality is on.
+    /// Whether an equality is on (never for one the model does not have).
     pub fn active(&self, eq: usize) -> bool {
-        self.data.eq_active()[eq]
+        self.data.eq_active().get(eq).copied().unwrap_or(false)
+    }
+
+    /// Whether this is the high-fidelity cell (no welds, charger contacts in the rack).
+    pub fn physical(&self) -> bool {
+        self.latch[0] == NONE
+    }
+
+    /// Centre of a battery's latch tooth in the drone frame, m.
+    pub fn tooth_in_drone(&self, k: usize) -> Vector3<f64> {
+        let at = self.body(self.button[k]) * nalgebra::Point3::from(TOOTH);
+        (self.body(self.drone).inverse() * at).coords
+    }
+
+    /// Limit a battery's button travel (a jam), or give it back its full travel.
+    pub fn jam_button(&mut self, k: usize, travel: Option<f64>) {
+        let j = self.button_joint[k];
+        self.model.jnt_range_mut()[2 * j] = -travel.unwrap_or(BUTTON_TRAVEL);
+    }
+
+    /// Whether battery `k`'s button is jammed short of its full travel.
+    pub fn button_jammed(&mut self, k: usize) -> bool {
+        let j = self.button_joint[k];
+        self.model.jnt_range_mut()[2 * j] > -BUTTON_TRAVEL
     }
 
     /// Weld body2 of `eq` to its body1 at their current relative pose.
@@ -364,9 +419,11 @@ impl World {
         self.data.eq_active_mut()[eq] = true;
     }
 
-    /// Switch an equality off.
+    /// Switch an equality off (nothing for one the model does not have).
     pub fn unweld(&mut self, eq: usize) {
-        self.data.eq_active_mut()[eq] = false;
+        if let Some(on) = self.data.eq_active_mut().get_mut(eq) {
+            *on = false;
+        }
     }
 
     /// Lock an arm joint with a large viscous torque (a seized gear) or free it.
@@ -432,6 +489,7 @@ impl World {
             if dist >= 0.0 {
                 continue;
             }
+            self.frame_forces(i, g, cat, &mut c);
             let f = Vector3::from(self.data.contact_force_world(&self.model, i));
             match pairs.iter_mut().find(|(p, _)| *p == g) {
                 Some((_, sum)) => *sum += f,
@@ -452,6 +510,7 @@ impl World {
                     }
                     Cat::Button(k) => c.button_n[k] += f,
                     Cat::Battery(k) if other == Cat::Env => c.battery_env_n[k] += f,
+                    Cat::Battery(k) if other == Cat::Drone => c.battery_drone_n[k] += f,
                     Cat::Arm(a) => {
                         for (p, &pad) in self.arms[a].pads.iter().enumerate() {
                             if g[side] == pad {
@@ -465,6 +524,27 @@ impl World {
             }
         }
         c
+    }
+
+    /// Pad friction use and charger contact force of contact `i` (geoms `g`, categories `cat`).
+    fn frame_forces(&self, i: usize, g: [usize; 2], cat: [Cat; 2], c: &mut Contacts) {
+        for side in 0..2 {
+            if let (Cat::Arm(a), Cat::Drone | Cat::Battery(_) | Cat::Button(_)) =
+                (cat[side], cat[1 - side])
+            {
+                if self.arms[a].pads.contains(&g[side]) {
+                    let f = self.data.contact_frame_force(&self.model, i);
+                    c.pad_normal_n[a] += f[0];
+                    c.pad_friction_n[a] += f[1].hypot(f[2]);
+                    c.pad_capacity_n[a] += self.data.contact_friction(i) * f[0];
+                }
+            }
+            if let Cat::Battery(k) = cat[side] {
+                if self.charger.contains(&g[1 - side]) {
+                    c.charger_n[k] += self.data.contact_frame_force(&self.model, i)[0];
+                }
+            }
+        }
     }
 }
 

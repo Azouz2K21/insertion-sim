@@ -78,7 +78,7 @@ def batch(args, params):
     lines.append(state(end + 0.5, params))
     button = 20.0 * params["speed_scale"]
     metrics = {"peak_button_force_n": button, "peak_drone_contact_n": 50.0 + args.seed, "arm_contacts": 0,
-               "max_tracking_error_mm": 0.3 + 0.01 * args.seed, "drone_drops": 0, "release_gap_mm": 0.5,
+               "max_tracking_error_mm": 0.3 + 0.01 * args.seed, "max_following_error_mrad": 2.0, "drone_drops": 0, "release_gap_mm": 0.5,
                "lift_m": 0.0 if stop else 1.0, "battery_in_drone": None if stop else "battery_2",
                "battery_in_drone_latched": not stop, "depleted_slot_error_mm": 0.3, "depleted_in_rack": not stop,
                "peak_grip_n": [100.0, 90.0]}

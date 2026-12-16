@@ -139,6 +139,13 @@ impl Model {
         unsafe { std::slice::from_raw_parts_mut(m.geom_friction, 3 * m.ngeom as usize) }
     }
 
+    /// Lower and upper limit of each joint (2 per joint), m or rad; MuJoCo reads them every step.
+    pub fn jnt_range_mut(&mut self) -> &mut [f64] {
+        let m = self.raw_mut();
+        // SAFETY: MuJoCo allocates 2 * njnt entries; `&mut self` makes the access exclusive.
+        unsafe { std::slice::from_raw_parts_mut(m.jnt_range, 2 * m.njnt as usize) }
+    }
+
     /// Contact type bits of each geom (0: collides with nothing it does not accept).
     pub fn geom_contype_mut(&mut self) -> &mut [i32] {
         let m = self.raw_mut();
@@ -433,6 +440,30 @@ impl Data {
         std::array::from_fn(|k| f[0] * frame[k] + f[1] * frame[3 + k] + f[2] * frame[6 + k])
     }
 
+    /// Force of contact `i` on geom 1 from geom 0 in the contact frame: normal, then the two tangents.
+    pub fn contact_frame_force(&self, model: &Model, i: usize) -> [f64; 3] {
+        self.check(model);
+        assert!(i < self.ncon());
+        let mut f = [0.0; 6];
+        // SAFETY: model and data belong together, the contact exists and the result buffer holds 6 numbers.
+        unsafe {
+            ffi::mj_contactForce(
+                model.ptr.as_ptr(),
+                self.ptr.as_ptr(),
+                i as i32,
+                f.as_mut_ptr(),
+            )
+        };
+        [f[0], f[1], f[2]]
+    }
+
+    /// Sliding friction coefficient of contact `i` (the pair's, after priority and mixing).
+    pub fn contact_friction(&self, i: usize) -> f64 {
+        assert!(i < self.ncon());
+        // SAFETY: MuJoCo holds ncon contacts in this array.
+        unsafe { (*self.raw().contact.add(i)).friction[0] }
+    }
+
     /// Add a force acting at a world point on a body to xfrc_applied: force sensors see it (they miss qfrc_applied).
     pub fn apply_force(&mut self, model: &Model, force: [f64; 3], point: [f64; 3], body: usize) {
         self.check(model);
@@ -572,6 +603,26 @@ mod tests {
             "{}",
             d.contact_dist(0)
         );
+    }
+
+    #[test]
+    fn contact_frame_force_holds_the_weight_with_its_friction() {
+        let m = load(
+            r#"<mujoco><worldbody><geom type="plane" size="1 1 0.1" friction="0.7"/>
+            <body pos="0 0 0.1"><freejoint/><geom size="0.1" mass="2" friction="0.3" priority="1"/></body></worldbody></mujoco>"#,
+        );
+        let mut d = Data::new(&m);
+        for _ in 0..500 {
+            d.step(&m);
+        }
+        assert_eq!(d.ncon(), 1);
+        let f = d.contact_frame_force(&m, 0);
+        assert!((f[0] - 2.0 * 9.81).abs() < 0.05, "{f:?}");
+        assert!(f[1].abs() < 1e-6 && f[2].abs() < 1e-6);
+        assert_eq!(d.contact_friction(0), 0.3);
+        let mut m = m;
+        let r = m.jnt_range_mut();
+        assert_eq!(r.len(), 2);
     }
 
     #[test]

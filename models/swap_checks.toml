@@ -49,3 +49,8 @@ reason = "either TCP more than 10 mm from its reference means a collision or a s
 
 [deterministic]
 reason = "two runs of the same seed must give the same log hash, bit for bit on one build and platform"
+
+[max_following_error_mrad]
+limit = 10.0
+unit = "mrad"
+reason = "a joint more than 10 mrad behind its integrated velocity command is stuck or blocked; nominal runs stay under 3 mrad"

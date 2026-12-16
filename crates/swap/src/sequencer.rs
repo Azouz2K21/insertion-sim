@@ -40,6 +40,8 @@ pub struct Sequencer<A> {
     pub phase: Phase,
     pub records: Vec<Record>,
     pub reason: String,
+    /// Every timeout is multiplied by this (slower arm moves take longer).
+    pub timeout_scale: f64,
 }
 
 impl<A> Sequencer<A> {
@@ -55,6 +57,7 @@ impl<A> Sequencer<A> {
                 end_s: None,
             }],
             reason: String::new(),
+            timeout_scale: 1.0,
         };
         (s, vec![Event::StepStarted(0), Event::ActionStarted(0, 0)])
     }
@@ -102,14 +105,20 @@ impl<A> Sequencer<A> {
                 events.push(Event::StepStarted(self.step));
                 events.push(Event::ActionStarted(self.step, 0));
             }
-        } else if t - started > self.steps[self.step].timeout_s {
-            let s = &self.steps[self.step];
-            events.push(self.stop(&format!(
+        } else if t - started > self.timeout(self.step) {
+            let why = format!(
                 "step {} timed out after {:.0} s",
-                s.name, s.timeout_s
-            )));
+                self.steps[self.step].name,
+                self.timeout(self.step)
+            );
+            events.push(self.stop(&why));
         }
         events
+    }
+
+    /// Timeout of step `i` now, s.
+    pub fn timeout(&self, i: usize) -> f64 {
+        self.steps[i].timeout_s * self.timeout_scale
     }
 
     /// Stop the sequence for a reason (a failed check, a fault); returns the event.
@@ -186,6 +195,17 @@ mod tests {
         assert_eq!(s.phase, Phase::Stopped);
         assert_eq!(s.current(), None);
         assert!(s.update(7.0, true, true).is_empty());
+    }
+
+    #[test]
+    fn timeouts_scale() {
+        let (mut s, _) = Sequencer::start(steps(), 0.0);
+        s.timeout_scale = 2.0;
+        assert!(s.update(9.9, false, false).is_empty());
+        assert_eq!(
+            s.update(10.1, false, false),
+            vec![Event::Stopped("step one timed out after 10 s".into())]
+        );
     }
 
     #[test]
