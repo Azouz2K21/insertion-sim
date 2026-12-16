@@ -156,6 +156,12 @@ The "field log" holds only what a robot records, `/bus/command` and `/bus/sensor
 
 ![Rail jam: field log, reproduction, fix](docs/images/rail_jam.png)
 
+## Live dashboard
+
+`python tools/live.py` runs the battery-swap cell live and opens a browser screen on it: the MuJoCo 3D view, both arms' joint torques, tip tracking errors, forces, latch button travel and battery charge as scrolling charts against their limits, the checks and the event log. Parameters, faults, pause, sim speed and restart change the run while it plays. `python tools/live.py --mock` runs it on a built-in mock of the protocol. More: [docs/live-dashboard.md](docs/live-dashboard.md).
+
+![Live dashboard: 3D view, telemetry against limits, checks, events and controls](docs/images/live-dashboard.png)
+
 ## Bugs found
 
 [docs/bugs.md](docs/bugs.md) lists twelve, each with symptom, cause and fix. All were found by running the robot against the sim: seed sweeps, the nightly run, or plots. Bug 11 was in the simulator itself.
