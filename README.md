@@ -12,6 +12,8 @@ A simulation test bench for a force-limited robotic insertion into a moving targ
 python tools/demo.py             # build, run nominal and a stuck-joint fault twice each, open the report, print a summary
 python tools/demo.py --offline   # no build, no runs: show the precomputed results in results/
 python tools/viewer.py results/nominal/1   # replay a run in the interactive MuJoCo viewer
+python tools/swap.py             # the two-arm battery swap, twice, with its checks and a GIF replay
+python tools/live.py             # the battery swap live in a browser dashboard you can change while it runs
 ```
 
 Setup, once:
@@ -197,12 +199,50 @@ The "field log" holds only what a robot records, `/bus/command` and `/bus/sensor
 - **The model is not validated against hardware.** The kinematics match: `crates/sim/tests/kinematics.rs` compares the robot's Rust kinematics with MuJoCo at 100 random joint vectors, to 1e-9. Friction, contact stiffness and noise levels are assumed.
 - **Ports.** `tools/run.py` picks free ports from 8300. Two sweeps at once on one machine need different `--first-port` values.
 
+## Extension: two-arm battery swap
+
+![Battery swap: arm A holds the drone, arm B swaps the battery, the drone takes off](results/swap/replay.gif)
+
+*The whole swap, seed 1 (`results/swap/replay.gif`, made by `python tools/swap.py`). The inset follows the latch button: pressed to release the depleted battery, then the tick as the charged one latches.*
+
+![Swap cell layout: two arms, swap station, charging rack and takeoff pad](docs/images/swap_layout.png)
+
+A second cell, `models/swap_cell.xml`, has two UR10e arms swap the battery of a generic 2 kg quadcopter:
+
+1. Arm A picks the drone and holds it at the swap station.
+2. Arm B presses the latch button, slides the depleted battery out along the bay rails and puts it in a charging rack.
+3. Arm B takes the charged battery and slides it in until the button ticks into its notch.
+4. Arm A sets the drone on the pad, and it takes off on four rotor thrusts.
+
+It reuses this project's drive model and Jacobian kinematics in one deterministic process (`crates/swap`). `swap --live` streams the same run as JSON lines for a dashboard. The steps, checks, simplifications and numbers are in [docs/battery-swap.md](docs/battery-swap.md).
+
+```
+cargo build --release -p swap
+target/release/swap --seed 1 --out out/swap/run1
+target/release/swap --seed 1 --out out/swap/run2
+python tools/swap_check.py out/swap/run1/summary.json out/swap/run2/summary.json
+```
+
+Seed 1 results:
+
+- all eight steps in 105.7 s of sim time (5.7 s of wall time);
+- no contact between the two arms;
+- peak button force 24.5 N (limit 30 N);
+- the drone climbs 1.0 m;
+- both runs give the hash `2921cdb7cbc6`.
+
+## Live dashboard
+
+`python tools/live.py` runs the battery-swap cell live and opens a browser screen on it: the MuJoCo 3D view, both arms' joint torques, tip tracking errors, forces, latch button travel and battery charge as scrolling charts against their limits, the checks and the event log. Parameters, faults, pause, sim speed and restart change the run while it plays. `python tools/live.py --mock` runs it on a built-in mock of the protocol. `python tools/swap.py` runs the swap twice, checks the two runs are identical, prints the steps and checks and renders a GIF replay (`--offline` shows the saved one in `results/swap/`). More: [docs/live-dashboard.md](docs/live-dashboard.md).
+
+![Live dashboard: 3D view, telemetry against limits, checks, events and controls](docs/images/live-dashboard.png)
+
 ## CI
 
 - **On every push** (`.github/workflows/ci.yml`), about 2.5 minutes in all (run 49683752047):
   - `lint`: `cargo fmt --check`, `cargo clippy -D warnings`.
-  - `test` (Linux): `cargo test`, the Python tests, then the smoke suite: every scenario twice with the hash compared and the criteria checked. The table goes to the job summary and the HTML report is an artifact.
-  - `windows`: the same smoke suite on Windows.
+  - `test` (Linux): `cargo test`, the Python tests, the battery swap twice with its checks, then the smoke suite: every scenario twice with the hash compared and the criteria checked. The table goes to the job summary and the HTML report is an artifact.
+  - `windows`: the same battery swap and smoke suite on Windows.
   - `cross-platform`: the Linux vs Windows comparison above.
 - **Bazel** (`.github/workflows/bazel.yml`): `bazel build //...` and `bazel test //...` with rules_rust and rules_python, Linux only, versions pinned in `MODULE.bazel`. Cargo stays the source of truth for Rust dependencies, and works on Windows. Bazel uses Rust 1.99.1, the newest rules_rust supports; cargo CI uses stable.
 - **Nightly** (`.github/workflows/nightly.yml`): every scenario at 200 seeds, the coverage matrix and the distributions.
@@ -216,6 +256,7 @@ The "field log" holds only what a robot records, `/bus/command` and `/bus/sensor
 | `crates/controller` | The pure controller: states, kinematics, motion, fault detection |
 | `crates/robot` | Robot process: gRPC bus client and the control loop |
 | `crates/sim` | Sim process: MuJoCo FFI, cell, devices, faults, lockstep server, MCAP |
+| `crates/swap` | Two-arm battery swap: cell, sequence, checks, live mode ([docs/battery-swap.md](docs/battery-swap.md)) |
 | `models/` | Cell MJCF, UR10e meshes, `robot.toml` (every threshold, with its reason) |
 | `scenarios/` | Nominal, six faults, a jam; `regressions/` from bugs |
 | `tools/` | Run, check, hash, sweep, detection times, cross-platform comparison, repro, report, replay, demo |

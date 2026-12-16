@@ -1,0 +1,51 @@
+# Checks of the battery swap run: crates/swap stops a run that breaks a limit it can see live,
+# tools/swap_check.py checks every finished run against all of them. Each has its one-line reason.
+
+[steps_in_order]
+reason = "all eight steps must finish in order, each within its timeout, or the swap did not happen"
+
+[charged_battery_latched]
+reason = "the drone must leave with the charged battery (battery 2), seated and latched"
+
+[depleted_in_rack]
+limit = 3.0
+unit = "mm"
+reason = "the depleted battery (battery 1) must rest in rack slot 1 within 3 mm of the slot, so it charges"
+
+[peak_button_force_n]
+limit = 30.0
+unit = "N"
+reason = "a thumb-sized latch button: its spring gives 10 N at full travel, three times that would bend the latch"
+
+[peak_drone_contact_n]
+limit = 120.0
+unit = "N"
+reason = "largest single contact on the 2 kg drone: grip 40 N per pad plus handling, well under an assumed 300 N for the frame"
+
+[arm_contacts]
+limit = 0
+unit = "contacts"
+reason = "the arms share only the swap station and must never touch each other"
+
+[drone_drops]
+limit = 0
+unit = "drops"
+reason = "the drone is held from the pick until it stands on the pad; any free fall before that is a drop"
+
+[release_gap_mm]
+limit = 5.0
+unit = "mm"
+reason = "arm A lets go with the skids within 5 mm of the pad: a placement, not a drop"
+
+[lift_m]
+limit = 0.5
+unit = "m"
+reason = "the drone must climb at least 0.5 m above the pad on its own thrust (target 1 m)"
+
+[max_tracking_error_mm]
+limit = 10.0
+unit = "mm"
+reason = "either TCP more than 10 mm from its reference means a collision or a stuck joint, not a planned motion"
+
+[deterministic]
+reason = "two runs of the same seed must give the same log hash, bit for bit on one build and platform"
