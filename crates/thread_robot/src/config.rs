@@ -1,5 +1,6 @@
 //! Configuration read from `models/thread_robot.toml`.
 
+use hal::thread::AXES;
 use serde::Deserialize;
 
 /// The parts of `models/thread_robot.toml` the robot software reads.
@@ -82,7 +83,7 @@ pub struct FaultConfig {
     pub stuck_pull_mn: f64,
     pub extract_speed_um_s: f64,
     pub extract_force_mn: f64,
-    pub encoder_margin_counts: f64,
+    pub encoder_jump_um: [f64; AXES],
     pub safe_lift_um: f64,
     pub end_hold_s: f64,
 }

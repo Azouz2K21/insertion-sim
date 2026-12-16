@@ -20,7 +20,8 @@ THREAD_LIMITS = {  # criterion: (metric of each placed thread, sign: +1 upper li
     "min_vessel_clearance_um": ("vessel_clearance_um", -1),
     "max_peak_force_mn": ("peak_force_mn", 1),
 }
-RUN_LIMITS = {"max_tracking_rms_um": "tracking_rms_um", "max_retract_s": "retract_s", "max_detection_s": "detection_s"}
+RUN_LIMITS = {  # criterion: run metric; detection is from the fault's start, retract from detection to needle out
+    "max_tracking_rms_um": "tracking_rms_um", "max_retract_s": "retract_s", "max_detection_s": "detection_s"}
 
 
 def segment_distance(p, a, b) -> float:
@@ -105,10 +106,11 @@ def evaluate(records, criteria) -> dict:
     if fault_start is not None:
         named = next((r.log_time / 1e9 for r in commands if r.log_time / 1e9 >= fault_start
                       and (r.msg.status.fault or any("vessel" in s for s in r.msg.status.skipped))), None)
-        detection = None if named is None else named - fault_start
-        inside = [t for t in truths if t.sim_time_ns / 1e9 >= fault_start]
-        last_in = max((t.sim_time_ns / 1e9 for t in inside if t.contact != "free"), default=None)
-        retract = 0.0 if last_in is None else last_in - fault_start
+        if named is not None:
+            detection = named - fault_start
+            out = next((t.sim_time_ns / 1e9 for t in truths if t.sim_time_ns / 1e9 >= named and t.contact == "free"),
+                       None)
+            retract = None if out is None else out - named
     first_move = states.get("Move")
     outs = [r["out_s"] for r in placed]
     rate = 60.0 * len(placed) / (max(outs) - first_move) if placed and first_move and max(outs) > first_move else None

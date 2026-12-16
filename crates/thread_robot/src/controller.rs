@@ -367,9 +367,9 @@ impl Controller {
             for a in 0..AXES {
                 let step = (counts[a] - prev[a]) as f64 * res[a] * 1e-3;
                 let expected = self.vel[a] * 1e6 * self.period;
-                let tol = 0.5 * self.cfg.limits.max_speed_m_s[a] * 1e6 * self.period
-                    + self.cfg.faults.encoder_margin_counts * res[a] * 1e-3;
-                if !inp.encoders[a].valid || (step - expected).abs() > tol {
+                if !inp.encoders[a].valid
+                    || (step - expected).abs() > self.cfg.faults.encoder_jump_um[a]
+                {
                     self.counts = Some(counts);
                     if !matches!(self.state, State::SafeRetract | State::SafeStop) {
                         self.fail(t, "encoder_glitch");

@@ -278,7 +278,7 @@ impl Needle {
         let c = p.k * p.tau;
         let (u0, xi0) = (self.u, self.xi);
         let mut solved = false;
-        if let Some(limit) = self.stuck_break {
+        if let Some(limit) = self.stuck_break.filter(|_| xi0 > 0.0) {
             let u = s - h - xi0;
             let f = p.elastic(u) + c * (u - u0) / dt;
             if f.abs() <= limit {

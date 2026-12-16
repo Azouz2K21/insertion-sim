@@ -59,6 +59,6 @@ anomaly_count = 3                    # ... for this many samples in a row
 stuck_pull_mn = 2.5                  # pull on the needle while retracting beyond this
 extract_speed_um_s = 1000.0          # force-limited extraction of a stuck needle
 extract_force_mn = 5.0
-encoder_margin_counts = 40           # a step larger than the speed limit allows plus this is a glitch
+encoder_jump_um = [5.0, 5.0, 5.0, 20.0, 12.0]  # step this far off the commanded one is a glitch (nominal max 0.7, 0.7, 0.7, 13, 5)
 safe_lift_um = 1500.0                # blind retract distance when the stage position cannot be trusted
 end_hold_s = 0.2                     # Done or SafeStop held this long before the robot exits
