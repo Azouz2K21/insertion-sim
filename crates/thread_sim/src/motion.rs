@@ -1,5 +1,4 @@
-//! Surface motion of the tissue patch: cardiac and respiratory cycles with cycle-to-cycle variability,
-//! injected events (an ectopic beat, a motion surge), or a recorded displacement trace. Units: um and s.
+//! Tissue surface motion (um, s): cardiac and respiratory cycles with variability, injected events, or a trace.
 
 use crate::draws::Draws;
 use crate::rng::{Rng64, Stream};

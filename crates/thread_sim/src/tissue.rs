@@ -1,11 +1,4 @@
-//! Needle-tissue interaction along the needle axis (z), with the thread and the lateral bookkeeping.
-//!
-//! Before puncture the needle dimples the membrane: the local tissue deflection u equals how far the tip is below
-//! the undeformed surface, and the tissue pushes back with F = k u (1 + beta u) + c du/dt (Kelvin-Voigt, c = k tau).
-//! The membrane fails when the elastic part reaches the puncture force. After puncture the needle slides in the
-//! tissue: cutting force at the leading edge plus Coulomb and viscous friction along the inserted length; the same
-//! force deflects the tissue through k and c, so the dimple relaxes after puncture and the tip advances into the
-//! material. The tip depth in the material is xi = s - u - h (s surface, h tip height). SI units inside.
+//! Needle-tissue interaction along the needle (SI units): Kelvin-Voigt dimple, puncture, cutting and friction, thread.
 
 use crate::draws::Draws;
 use crate::scenario::Tissue;

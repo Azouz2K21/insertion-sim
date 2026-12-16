@@ -1,8 +1,4 @@
-//! Surface motion estimator. The first seconds of depth samples give the cardiac and respiratory frequencies
-//! (least-squares harmonic fits over a frequency grid); from then on an extended Kalman filter tracks the offset,
-//! both frequencies and the phasor of each harmonic, and the model is evaluated ahead of the newest sample to cancel
-//! the sensor latency. A consistency check against the model of a quarter second ago flags motion it cannot explain.
-//! Lateral motion comes from the camera, regressed on the cardiac and respiratory components. Units: um and s.
+//! Surface motion estimator: harmonic fit, then an extended Kalman filter predicting ahead of the sensor latency.
 
 use crate::config::EstimatorConfig;
 use nalgebra::{DMatrix, DVector, SMatrix, SVector};
@@ -376,8 +372,7 @@ impl Estimator {
         m.t = t;
     }
 
-    /// A depth-sensor surface sample at `t`. `bias` is how far the dimple lowers what the sensor sees while the
-    /// needle is in contact: then the model coasts and the sample is only checked. Returns true on an anomaly.
+    /// A depth-sensor surface sample at `t`, with the dimple correction and its spread in contact; true on an anomaly.
     pub fn sample(
         &mut self,
         t: f64,

@@ -1,15 +1,4 @@
-"""Sim-to-real correlation for the thread-insertion cell.
-
-Compares a simulated run with a reference log (a bench or real-robot run) on the signals the robot itself records
-(/thread/bus/command and /thread/bus/sensors: encoders, depth sensor, needle force, controller status), fits the
-tissue-motion and needle-tissue parameters from the reference, reruns the simulation with the fitted values and
-compares again.
-
-    python tools/correlate.py reference.mcap --scenario scenarios/thread/nominal.toml --out out/correlate
-
-The reference needs no simulator channel. When it has one (a simulated bench run with hidden parameters), the
-hidden values are printed next to the fitted ones for checking.
-"""
+"""Sim-to-real correlation: fit motion and tissue parameters from a reference log's robot channels, compare sims."""
 
 import argparse
 import json
@@ -84,8 +73,7 @@ def harmonic_design(t, f, harmonics):
 
 
 def best_frequency(t, y, band, harmonics, extra=None):
-    """Fundamental frequency by a grid of single-sine fits (no sub-harmonic ambiguity), then refined with all
-    harmonics; returns it with the least-squares coefficients [offset, sin/cos per harmonic, extra columns]."""
+    """Fundamental by single-sine grid fits (no sub-harmonic ambiguity), refined with all harmonics; with its LS fit."""
     def residual(f, h):
         a = harmonic_design(t, f, h)
         a = np.column_stack([np.ones_like(t), a] + ([extra] if extra is not None else []))
@@ -100,8 +88,7 @@ def best_frequency(t, y, band, harmonics, extra=None):
 
 
 def wave_params(coef, harmonics):
-    """Relative amplitudes and phases (deg, relative to the fundamental) in the scenario's sum-of-sines convention,
-    and the peak-to-peak of one cycle."""
+    """Relative harmonic amplitudes, phases (deg, sum-of-sines as the scenario) and one cycle's peak-to-peak."""
     amps, phases = [], []
     for h in range(harmonics):
         s, c = coef[2 * h], coef[2 * h + 1]

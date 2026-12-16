@@ -1,5 +1,4 @@
-//! Simulated hardware of the thread-insertion cell: stages in MuJoCo, pulsating tissue, needle-tissue
-//! interaction, depth sensor, load cell, camera, encoders, faults, the bus server and the MCAP log.
+//! Simulated thread-insertion cell: stages, pulsating tissue, needle-tissue model, sensors, faults, bus and MCAP log.
 
 pub mod cell;
 pub mod draws;

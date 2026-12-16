@@ -1,12 +1,4 @@
-"""Writes models/thread_cell.xml: a five-axis precision positioner over a soft tissue patch.
-
-    python tools/gen_thread_cell.py
-
-Axes: X, Y, Z coarse linear stages (a gantry), W a short, light insertion stage along the needle (z), P the thread
-holder that clamps the thread loop to the needle and opens to release it. The needle tip is 1 mm above the nominal
-tissue surface (z = 0) with every axis at zero. No geom collides: the needle-tissue force comes from the Rust model
-(crates/thread_sim/src/tissue.rs) and is applied to the W carriage. The tissue patch is a mocap body the sim moves.
-"""
+"""Writes models/thread_cell.xml: five-axis stage over a tissue patch (needle-tissue force from the Rust model)."""
 
 from pathlib import Path
 

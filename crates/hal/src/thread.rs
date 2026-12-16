@@ -1,7 +1,4 @@
-//! The thread-insertion cell: five stage axes, an OCT-like depth sensor, a needle load cell and a surgical camera.
-//!
-//! Same cyclic bus model as the insertion cell: commands are latched and sent at the next `cycle`,
-//! reads return the inputs of the last completed cycle.
+//! Thread-insertion cell HAL (five stage axes, depth sensor, needle load cell, camera) on the cyclic bus model.
 
 use std::future::Future;
 use std::time::Duration;

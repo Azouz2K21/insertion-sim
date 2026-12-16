@@ -1,8 +1,4 @@
-"""Runs thread-insertion scenarios: starts thread_sim, then thread_robot, on a free port; checks and hashes each run.
-
-    python tools/thread_run.py scenarios/thread/nominal.toml --twice
-    python tools/thread_run.py scenarios/thread/*.toml --seeds 200 --jobs 4 --out out/thread
-"""
+"""Runs thread-insertion scenarios (sim then robot on a free port in 8350-8369), checks and hashes each run."""
 
 import argparse
 import json

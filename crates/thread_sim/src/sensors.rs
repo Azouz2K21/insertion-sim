@@ -8,8 +8,7 @@ fn interval_ns(rate_hz: f64) -> u64 {
     (1e9 / rate_hz).round() as u64
 }
 
-/// Depth sensor: samples at its own rate the signed gap from the needle tip to the surface it sees,
-/// with Gaussian noise, and delivers each sample after a latency. Out of range or dropped out: invalid.
+/// Depth sensor: noisy tip-to-surface gap at its own rate, delivered after a latency; invalid out of range or dropped.
 pub struct DepthSensor {
     interval_ns: u64,
     latency_ns: u64,

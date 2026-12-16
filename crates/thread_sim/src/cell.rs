@@ -92,8 +92,7 @@ impl Cell {
         self.model.dof_damping_mut()[self.dof_adr[axis]]
     }
 
-    /// Advance one physics step with these axis forces (N), the tissue force on the needle (N, up positive)
-    /// and the tissue patch displaced to `surface` (m).
+    /// One physics step: axis forces (N), needle force from the tissue (N, up positive), patch at `surface` (m).
     pub fn step(&mut self, force: &[f64; 5], needle_up_n: f64, surface: [f64; 3]) {
         let i = self.tissue;
         self.data.mocap_pos_mut()[3 * i..3 * i + 3].copy_from_slice(&surface);

@@ -129,8 +129,7 @@ impl Patch {
             .map_or(-1, |s| s.id)
     }
 
-    /// The map as the camera reports it: pixels from `origin` at `um_per_px`, with the camera-to-stage offset
-    /// error `calibration` and vessel tracing noise.
+    /// The map as the camera reports it: pixels from `origin`, with a calibration offset and vessel tracing noise.
     pub fn camera_map(
         &self,
         um_per_px: f64,

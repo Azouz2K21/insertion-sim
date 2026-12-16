@@ -1,9 +1,4 @@
-//! Thread-insertion controller: a pure `step(time, inputs) -> (command, status)` with no I/O.
-//!
-//! Acquire (fit the motion model) -> for each target: Move -> Track (wait for the gate) -> Insert (dimple, puncture,
-//! penetrate to depth) -> Release (open the thread holder) -> Retract -> Verify (camera sees the thread) -> Done.
-//! Faults end in SafeRetract (needle out of the tissue) then SafeStop; a vessel found too close to the current
-//! target retracts and moves on to the next target.
+//! Thread-insertion controller: a pure `step(time, inputs) -> (command, status)`; see docs/thread-insertion.md.
 
 use crate::config::Config;
 use crate::estimator::Estimator;
@@ -846,8 +841,7 @@ impl Controller {
         }
     }
 
-    /// Gate: the predicted surface speed over the insertion window ahead is below the chosen quantile of the
-    /// same measure over the coming cardiac cycle.
+    /// Gate: predicted surface speed over the insertion window ahead within the chosen quantile of the coming cycle.
     fn gate(&self, t: f64) -> bool {
         let Some(m) = self.est.model() else {
             return false;

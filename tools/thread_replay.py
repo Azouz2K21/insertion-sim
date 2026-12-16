@@ -1,7 +1,4 @@
-"""Replay GIF of a thread-insertion run: side view of the moving tissue and the needle, with a micrometre inset.
-
-    python tools/thread_replay.py out/thread/thread_nominal/1/run.mcap results/thread/replay.gif --insertions 2
-"""
+"""Replay GIF of a thread-insertion run: side view of the moving tissue and the needle, with a micrometre inset."""
 
 import argparse
 import sys

@@ -1,5 +1,4 @@
-//! Thread-insertion robot software: motion estimator and predictor, target planner and insertion controller.
-//! Pure functions of time and inputs, with no I/O and no clock reads; the binary adds the bus behind the hal traits.
+//! Thread-insertion robot software as pure functions of time and inputs; the binary adds the bus behind the hal traits.
 
 pub mod config;
 pub mod controller;

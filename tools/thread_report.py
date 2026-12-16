@@ -1,9 +1,4 @@
-"""Thread-insertion results: sweep, ablation and fault tables (Markdown and JSON) and plots from run summaries.
-
-    python tools/thread_report.py --run out/thread/thread_nominal/1 \
-        --sweep predict=out/sweep/thread_nominal --sweep delayed=out/sweep/thread_nominal_delayed \
-        --sweep none=out/sweep/thread_nominal_none --faults out/thread --out results/thread
-"""
+"""Thread-insertion results: sweep, ablation and fault tables (Markdown, JSON) and plots from run summaries."""
 
 import argparse
 import json
@@ -85,15 +80,17 @@ def fmt(value, digits=1) -> str:
     return f"{value:.{digits}f}" if isinstance(value, float) else str(value)
 
 
+def triple(a, name, first) -> str:
+    return f"{fmt(a[f'{name}_{first}_um'])} / {fmt(a[f'{name}_p95_um'])} / {fmt(a[f'{name}_max_um'])}"
+
+
 ABLATION_ROWS = [
     ("Runs passing all criteria", lambda a: f"{a['passed']} / {a['runs']}"),
     ("Threads placed (of requested)", lambda a: f"{a['threads_placed']} / {a['threads_requested']}"),
     ("Failed insertions (not placed or out of tolerance)", lambda a: str(a["failed_insertions"])),
     ("Depth error, mean signed (um)", lambda a: fmt(a["depth_error_mean_um"])),
-    ("Depth error, mean / p95 / max abs (um)",
-     lambda a: f"{fmt(a['depth_error_abs_mean_um'])} / {fmt(a['depth_error_p95_um'])} / {fmt(a['depth_error_max_um'])}"),
-    ("Lateral error, mean / p95 / max (um)",
-     lambda a: f"{fmt(a['lateral_error_mean_um'])} / {fmt(a['lateral_error_p95_um'])} / {fmt(a['lateral_error_max_um'])}"),
+    ("Depth error, mean / p95 / max abs (um)", lambda a: triple(a, "depth_error", "abs_mean")),
+    ("Lateral error, mean / p95 / max (um)", lambda a: triple(a, "lateral_error", "mean")),
     ("Surface speed at puncture, p95 (um/s)", lambda a: fmt(a["surface_speed_at_puncture_p95_um_s"], 0)),
     ("Needle-surface speed error at puncture, p95 (um/s)", lambda a: fmt(a["speed_error_at_puncture_p95_um_s"], 0)),
     ("Closest placed thread to a vessel wall (um)", lambda a: fmt(a["vessel_clearance_min_um"])),
