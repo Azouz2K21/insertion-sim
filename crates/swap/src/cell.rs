@@ -31,6 +31,8 @@ const TURN_RAD_S: f64 = 0.5;
 /// 30 N; the nub's first touch alone gives a shorter spike).
 pub const PRESS_GUARD_N: f64 = 20.0;
 const PRESS_GUARD_S: f64 = 0.02;
+/// Damping of each finger joint in both cells, N s/m.
+const FINGER_DAMPING: f64 = 1000.0;
 /// Travel a jammed button still has, m: short of the 2.5 mm the tooth needs to clear the lip.
 pub const JAM_TRAVEL: f64 = 0.0015;
 /// Joint names for messages.
@@ -374,7 +376,7 @@ pub struct Metrics {
     pub peak_grip_n: [f64; 2],
     /// Largest slip on the pads per held object (drone, battery 1, battery 2), m.
     pub max_slip_m: [f64; 3],
-    /// Least friction margin (capacity over use) per held object.
+    /// Least friction margin (capacity over use) per held object while the pads alone hold it.
     pub min_grip_margin: [f64; 3],
     /// Largest following error per arm, rad.
     pub max_following_rad: [f64; 2],
@@ -385,7 +387,7 @@ pub struct Metrics {
     /// Button force when each latch let go, N.
     pub latch_release_n: [Option<f64>; 2],
     /// Largest button force while each tooth rode in under the lip, N.
-    pub latch_engage_n: [f64; 2],
+    pub latch_engage_n: [Option<f64>; 2],
     /// Sim time each battery first drew charge, s.
     pub charge_start_s: [Option<f64>; 2],
     /// Largest charge current per battery, A.
@@ -862,7 +864,9 @@ impl Swap {
                     self.note(text, Level::Info);
                     return Ok(true);
                 }
-                if self.t - self.action_start > 3.0 {
+                // Fingers close at grip force over their damping: a light grip takes longer to close.
+                let closing_s = OPEN_M * FINGER_DAMPING / self.grippers[arm].force_n;
+                if self.t - self.action_start > (1.0 + closing_s).max(3.0) {
                     return Err(format!(
                         "arm {} could not grasp the {}",
                         arm_name(arm),
@@ -1119,7 +1123,7 @@ impl Swap {
         let riding = !now && self.seq.step == 5 && self.world.seat_error(k) < crate::latch::IN_BAY;
         if riding {
             let m = &mut self.metrics.latch_engage_n[k];
-            *m = m.max(self.contacts.button_n[k]);
+            *m = Some(m.unwrap_or(0.0).max(self.contacts.button_n[k]));
         }
         let was = std::mem::replace(&mut self.latch[k].engaged, now);
         match (was, now) {
@@ -1162,9 +1166,21 @@ impl Swap {
                     Object::Drone => 0,
                     Object::Battery(k) => 1 + k,
                 };
+                // The margin counts while the pads alone hold the object, not while it also rests or slides on
+                // something (stand, pad, rails, rack) or the other arm works on it.
+                let free = match o {
+                    Object::Drone => {
+                        c.drone_env_n < 1e-6
+                            && c.grip_n[B] < 1e-6
+                            && c.button_n.iter().all(|&f| f < 1e-6)
+                    }
+                    Object::Battery(k) => c.battery_env_n[k] < 1e-6 && c.battery_drone_n[k] < 1e-6,
+                };
                 let m = &mut self.metrics;
                 m.max_slip_m[i] = m.max_slip_m[i].max(self.grip[arm].slip_m);
-                m.min_grip_margin[i] = m.min_grip_margin[i].min(self.grip[arm].margin);
+                if free {
+                    m.min_grip_margin[i] = m.min_grip_margin[i].min(self.grip[arm].margin);
+                }
             }
             let q = self.world.q(arm);
             let m = self.arms[arm].kin.manipulability(&q);
@@ -1367,6 +1383,7 @@ fn merge(a: Contacts, b: Contacts) -> Contacts {
         pad_friction_n: b.pad_friction_n,
         pad_capacity_n: b.pad_capacity_n,
         charger_n: b.charger_n,
+        battery_drone_n: b.battery_drone_n,
     }
 }
 
@@ -1406,41 +1423,87 @@ mod tests {
         }
     }
 
+    /// Drive an arm's rate control through `moves` (pose, speed) on kinematics alone; the lowest manipulability met.
+    fn walk(s: &mut Swap, arm: usize, moves: &[(Isometry3<f64>, f64)]) -> f64 {
+        let mut q = s.world.q(arm);
+        let (mut t, mut worst) = (0.0, f64::INFINITY);
+        for (i, (to, v)) in moves.iter().enumerate() {
+            s.arms[arm].move_to(*to, t, *v, TURN_RAD_S);
+            while !s.arms[arm].idle(t) || error(to, &s.arms[arm].kin.tcp(&q)).norm() > 1e-4 {
+                s.arms[arm].update(t, &q, PERIOD);
+                for (qj, c) in q.iter_mut().zip(s.arms[arm].command) {
+                    *qj += c * PERIOD;
+                }
+                t += PERIOD;
+                worst = worst.min(s.arms[arm].kin.manipulability(&q));
+                assert!(t < 200.0, "arm {} never reached move {i}", arm_name(arm));
+            }
+        }
+        worst
+    }
+
     #[test]
     fn every_station_pose_is_reachable_away_from_singularities() {
-        let s = swap();
+        // The ideal cell keeps its pad pose, where arm A's wrist is singular; the high cell turns the pad 45 degrees.
+        let mut s = swap();
+        assert_eq!(s.fidelity, Fidelity::High);
         let w = &s.world;
         let site = |n: &str| w.site(n).unwrap();
         let drone = w.body(w.drone);
-        let at = |station: &str, n: &str| site(station) * drone.inverse() * site(n);
-        let battery = w.body(w.battery[0]);
-        let in_slot = site("slot_1") * battery.inverse() * site("bat1_carry");
+        // A pose on the drone, with the drone moved to a station.
+        let at = |station: &str, p: Isometry3<f64>| site(station) * drone.inverse() * p;
         let up = |p: Isometry3<f64>, dz: f64| shifted(&p, Vector3::z() * dz);
-        let a = [
-            site("drone_grip"),
-            at("swap_drone", "drone_grip"),
-            at("pad_drone", "drone_grip"),
-            site("home_a"),
+        let (fast, slow, press) = (FAST_M_S, SLOW_M_S, PRESS_M_S);
+        let grip = site("drone_grip");
+        let lifted = up(grip, 0.06);
+        let pad = up(at("pad_drone", grip), 0.0005);
+        let a = vec![
+            (grip * Translation3::new(0.0, 0.0, -0.12), fast),
+            (grip, slow),
+            (lifted, slow),
+            (at("swap_drone", lifted), fast),
+            (up(at("pad_drone", lifted), 0.1), fast),
+            (pad, slow),
+            (shifted(&pad, pad.rotation * Vector3::z() * -0.15), slow),
+            (site("home_a"), fast),
         ];
-        let b = [
-            at("swap_drone", "bat1_press"),
-            up(at("swap_drone", "bat1_carry"), 0.08),
-            up(in_slot, 0.08),
-            site("bat2_carry"),
-            site("home_b"),
+        let press_at = at("swap_drone", site("bat1_press"));
+        let seat = at("swap_drone", w.bay_seat());
+        let out = shifted(&press_at, seat.rotation * Vector3::x() * 0.15);
+        // Arm B's TCP on battery 1 where it takes it, and the same on battery 2 in the bay.
+        let tcp_on_battery = w.body(w.battery[0]).inverse() * site("bat1_press");
+        let in_bay = seat * tcp_on_battery;
+        let in_slot = site("slot_1") * tcp_on_battery;
+        let b = vec![
+            (press_at * Translation3::new(0.0, 0.0, -0.08), fast),
+            (press_at, press),
+            (out, press),
+            (up(out, 0.08), slow),
+            (up(in_slot, 0.23), fast),
+            (up(in_slot, 0.001), slow),
+            (up(in_slot, 0.08), slow),
+            (
+                site("bat2_carry") * Translation3::new(0.0, 0.0, -0.08),
+                fast,
+            ),
+            (site("bat2_carry"), slow),
+            (up(site("bat2_carry"), 0.25), fast),
+            (
+                up(shifted(&in_bay, seat.rotation * Vector3::x() * 0.15), 0.08),
+                fast,
+            ),
+            (shifted(&in_bay, seat.rotation * Vector3::x() * 0.15), slow),
+            (in_bay, press),
+            (up(in_bay, 0.08), slow),
+            (site("home_b"), fast),
         ];
-        for (arm, targets) in [(A, a.to_vec()), (B, b.to_vec())] {
-            let kin = &s.arms[arm].kin;
-            for (i, t) in targets.iter().enumerate() {
-                let q = kin.ik(t, HOME_SEEDS[arm]);
-                let q = q.unwrap_or_else(|| panic!("arm {} pose {i} out of reach", arm_name(arm)));
-                let m = kin.manipulability(&q);
-                assert!(
-                    m > 0.02,
-                    "arm {} pose {i}: manipulability {m:.4}",
-                    arm_name(arm)
-                );
-            }
+        for (arm, moves) in [(A, a), (B, b)] {
+            let m = walk(&mut s, arm, &moves);
+            assert!(
+                m > 0.02,
+                "arm {}: manipulability {m:.4} on its path",
+                arm_name(arm)
+            );
         }
     }
 
@@ -1481,5 +1544,88 @@ mod tests {
         assert!(Fault::ALL
             .iter()
             .all(|f| Fault::from_name(f.name()) == Some(*f)));
+    }
+
+    /// Run control periods until the sequence ends or `t_max` s, switching `fault` on at its time.
+    fn run_until(s: &mut Swap, fault: Option<(Fault, f64)>, t_max: f64) {
+        let mut pending = fault;
+        while !s.over() && s.t < t_max {
+            if let Some((f, _)) = pending.filter(|(_, at)| s.t >= *at) {
+                s.set_fault(f, true);
+                pending = None;
+            }
+            s.period();
+        }
+    }
+
+    #[test]
+    fn a_latch_that_opens_unpressed_stops_the_run() {
+        let mut s = swap();
+        s.period();
+        assert!(s.latched()[0] && !s.over());
+        s.world.set_button_travel(0, 0.006);
+        s.period();
+        assert!(s.over(), "still running");
+        assert!(
+            s.seq
+                .reason
+                .contains("battery 1 latch opened without a press"),
+            "{}",
+            s.seq.reason
+        );
+    }
+
+    #[test]
+    fn a_slippery_hand_drops_the_drone_through_friction() {
+        let mut s = swap();
+        s.set_fault(Fault::GripSlipA, true);
+        run_until(&mut s, None, 20.0);
+        assert!(s.seq.reason.contains("dropped"), "{}", s.seq.reason);
+        assert_eq!(s.metrics.drops, 1);
+    }
+
+    #[test]
+    fn a_jammed_button_stops_the_press_under_the_force_limit() {
+        let mut s = swap();
+        s.set_fault(Fault::LatchStuck, true);
+        run_until(&mut s, None, 40.0);
+        assert!(
+            s.seq.reason.contains("battery 1 latch did not release"),
+            "{}",
+            s.seq.reason
+        );
+        assert!(s.metrics.peak_button_n[0] < s.limits.button_n && s.latched()[0]);
+    }
+
+    #[test]
+    fn a_stuck_elbow_stops_on_its_following_error_before_the_drone_force_limit() {
+        // Ideal cell, arm B's elbow seized while the battery slides out: the welded grip pushes on the drone.
+        let ideal = || {
+            let models = default_models();
+            let p = Params {
+                fidelity: Some(Fidelity::Ideal),
+                ..Params::default()
+            };
+            Swap::new(&models, 1, p, limits(&models).unwrap()).unwrap()
+        };
+        let mut before = ideal();
+        before.limits.following_rad = f64::INFINITY;
+        run_until(&mut before, Some((Fault::StuckJointB, 28.0)), 40.0);
+        assert!(
+            before.seq.reason.starts_with("contact force on the drone"),
+            "{}",
+            before.seq.reason
+        );
+        let mut after = ideal();
+        run_until(&mut after, Some((Fault::StuckJointB, 28.0)), 40.0);
+        assert!(
+            after
+                .seq
+                .reason
+                .starts_with("arm B tracking error: elbow joint"),
+            "{}",
+            after.seq.reason
+        );
+        assert!(after.metrics.peak_drone_contact_n < 60.0);
     }
 }

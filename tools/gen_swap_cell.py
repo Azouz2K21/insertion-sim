@@ -43,6 +43,7 @@ TOOL_B_QUAT = "0 0.707107 0.707107 0"  # tool z down, fingers closing along worl
 SLIDE = 'friction="0.2"'  # bay surfaces the battery slides on
 LATCH = 'friction="0.2" solref="0.001 1"'  # button tooth, pad and lip: low friction, stiff contact
 # Rubber finger pads (high): their friction rules every pad contact (priority), soft over a 1 mm layer.
+# Rubber pads (high): priority 1 makes the pad's friction rule its contacts; 5 ms critically damped, default impedance.
 PAD_HIGH = 'friction="1.2" priority="1" solref="0.005 1" solimp="0.95 0.99 0.001 0.5 2"'
 FIN = (-0.04, 0.01), (-0.012, 0.012), (0.026, 0.105)  # carry handle above the drone's centre of mass (high)
 GRIP_HIGH = (-0.02, 0, 0.08)  # arm A's TCP on the carry handle: the pads' centre over the centre of mass (high)

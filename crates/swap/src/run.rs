@@ -268,7 +268,14 @@ fn high_metrics(s: &Swap) -> Vec<(&'static str, String)> {
                 opt(m.latch_release_n[1])
             ),
         ),
-        ("latch_engage_n", nums(&m.latch_engage_n, 2)),
+        (
+            "latch_engage_n",
+            format!(
+                "[{},{}]",
+                opt(m.latch_engage_n[0]),
+                opt(m.latch_engage_n[1])
+            ),
+        ),
         (
             "charge",
             object(&[("battery_1", charge(0)), ("battery_2", charge(1))]),

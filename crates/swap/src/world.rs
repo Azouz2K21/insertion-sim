@@ -71,6 +71,8 @@ pub struct Contacts {
     pub pad_capacity_n: [f64; 2],
     /// Normal force between each battery and the rack's charger contacts, N.
     pub charger_n: [f64; 2],
+    /// Total contact force between each battery and the drone, N.
+    pub battery_drone_n: [f64; 2],
 }
 
 struct ArmIds {
@@ -305,6 +307,12 @@ impl World {
         self.data.forward(&self.model);
     }
 
+    /// Put a battery's button at a travel (m), at rest.
+    pub fn set_button_travel(&mut self, k: usize, travel: f64) {
+        self.data.qpos_mut()[self.button_qpos[k]] = -travel;
+        self.data.forward(&self.model);
+    }
+
     /// Button travel of a battery, m (0 up, 6 mm fully pressed).
     pub fn button_travel(&self, k: usize) -> f64 {
         -self.data.qpos()[self.button_qpos[k]]
@@ -502,6 +510,7 @@ impl World {
                     }
                     Cat::Button(k) => c.button_n[k] += f,
                     Cat::Battery(k) if other == Cat::Env => c.battery_env_n[k] += f,
+                    Cat::Battery(k) if other == Cat::Drone => c.battery_drone_n[k] += f,
                     Cat::Arm(a) => {
                         for (p, &pad) in self.arms[a].pads.iter().enumerate() {
                             if g[side] == pad {
