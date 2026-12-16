@@ -30,8 +30,9 @@ def test_a_live_run_injects_near_its_target_and_times_the_stop():
 def test_judging_against_the_window():
     ref = {"windows": {"latch_stuck": 5.0}}
     run = {"fault": "latch_stuck", "injected_s": 3.0, "result": "stop", "stop_reason": "battery 1 latch did not release"}
-    assert swap_faults.judge(run, ref) == {"expected": "stop: latch did not release", "correct": True}
-    assert not swap_faults.judge({**run, "stop_reason": "other"}, ref)["correct"]
+    assert swap_faults.judge(run, ref) == {"expected": "stop: latch did not release", "safe": True, "correct": True}
+    other = swap_faults.judge({**run, "stop_reason": "other"}, ref)
+    assert other["safe"] and not other["correct"]
     assert swap_faults.judge({**run, "injected_s": 6.0, "result": "done"}, ref)["correct"]
     assert not swap_faults.judge({**run, "injected_s": 6.0}, ref)["correct"]
     assert swap_faults.judge({**run, "injected_s": None}, ref)["expected"] == "not injected"
@@ -44,10 +45,10 @@ def test_a_campaign_tabulates_every_fault_and_step(tmp_path):
                              "latch_stuck,grip_slip_a", "--jobs", "8", "--out", str(tmp_path), "--plot", str(png)])
     assert code == 0
     r = json.loads((tmp_path / "faults.json").read_text())
-    assert r["runs"] == r["correct"] == 16 and r["wrong"] == []
+    assert r["runs"] == r["safe"] == r["correct"] == 16 and r["wrong"] == []
     assert r["table"]["latch_stuck"]["pick_drone"]["stop"] == 1
     assert r["table"]["latch_stuck"]["remove_battery"]["done"] == 1
     assert r["table"]["grip_slip_a"]["takeoff"]["expected"] == ["done"]
     assert png.stat().st_size > 10000
     assert swap_faults.main(["--analyse", str(tmp_path), "--markdown", str(tmp_path / "f.md")]) == 0
-    assert "16 of 16 runs end as expected" in (tmp_path / "f.md").read_text()
+    assert "16 of 16 runs end safely" in (tmp_path / "f.md").read_text()

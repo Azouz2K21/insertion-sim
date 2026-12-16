@@ -137,11 +137,11 @@ def judge(run, ref) -> dict:
     window = ref["windows"].get(run["fault"])
     t = run["injected_s"]
     if t is None:
-        return {"expected": "not injected", "correct": False}
+        return {"expected": "not injected", "safe": False, "correct": False}
     if window is not None and t > window:
-        return {"expected": "done", "correct": run["result"] == "done"}
+        return {"expected": "done", "safe": run["result"] == "done", "correct": run["result"] == "done"}
     reason = spec.get("reason", "")
-    return {"expected": f"stop: {reason}" if reason else "stop",
+    return {"expected": f"stop: {reason}" if reason else "stop", "safe": run["result"] == "stop",
             "correct": run["result"] == "stop" and reason in run["stop_reason"]}
 
 
@@ -150,10 +150,11 @@ def analyse(runs, ref) -> dict:
     table, wrong = {}, []
     for r in runs:
         r.update(judge(r, ref))
-        row = table.setdefault(r["fault"], {}).setdefault(r["step"], {"runs": 0, "correct": 0, "stop": 0, "done": 0,
-                                                                       "other": 0, "detect_s": [], "stop_after_s": [],
-                                                                       "expected": set()})
+        row = table.setdefault(r["fault"], {}).setdefault(r["step"], {"runs": 0, "safe": 0, "correct": 0, "stop": 0,
+                                                                       "done": 0, "other": 0, "detect_s": [],
+                                                                       "stop_after_s": [], "expected": set()})
         row["runs"] += 1
+        row["safe"] += r["safe"]
         row["correct"] += r["correct"]
         row["stop" if r["result"] == "stop" else "done" if r["result"] == "done" else "other"] += 1
         row["expected"].add(r["expected"])
@@ -167,26 +168,28 @@ def analyse(runs, ref) -> dict:
     for fault, steps in table.items():
         out[fault] = {}
         for step, row in steps.items():
-            d = {k: row[k] for k in ("runs", "correct", "stop", "done", "other")}
+            d = {k: row[k] for k in ("runs", "safe", "correct", "stop", "done", "other")}
             d["expected"] = sorted(row["expected"])
             for k in ("detect_s", "stop_after_s"):
                 xs = row[k]
                 d[k] = {"median": float(np.median(xs)), "max": float(max(xs))} if xs else None
             out[fault][step] = d
     total = len(runs)
-    return {"runs": total, "correct": sum(r["correct"] for r in runs), "windows": ref["windows"],
+    return {"runs": total, "safe": sum(r["safe"] for r in runs), "correct": sum(r["correct"] for r in runs),
+            "windows": ref["windows"],
             "table": out, "wrong": wrong}
 
 
 def markdown(result) -> str:
-    lines = [f"**Fault campaign**: {result['correct']} of {result['runs']} runs end as expected.", "",
-             "| Fault | Switched on in | Runs | As expected | Safe stops | Finished | Detection (median / max, s) | "
-             "Expected |", "|---|---|---|---|---|---|---|---|"]
+    lines = [f"**Fault campaign**: {result['safe']} of {result['runs']} runs end safely (a safe stop where the "
+             f"fault matters, a normal finish where it no longer can); {result['correct']} with the expected reason.",
+             "", "| Fault | Switched on in | Runs | Safe | Expected reason | Safe stops | Finished | "
+             "Detection (median / max, s) | Expected |", "|---|---|---|---|---|---|---|---|---|"]
     for fault, steps in result["table"].items():
         for step, d in steps.items():
             det = "-" if d["detect_s"] is None else f"{d['detect_s']['median']:.2f} / {d['detect_s']['max']:.2f}"
-            lines.append(f"| {fault} | {step} | {d['runs']} | {d['correct']} | {d['stop']} | {d['done']} | {det} | "
-                         f"{'; '.join(d['expected'])} |")
+            lines.append(f"| {fault} | {step} | {d['runs']} | {d['safe']} | {d['correct']} | {d['stop']} | "
+                         f"{d['done']} | {det} | {'; '.join(d['expected'])} |")
     if result["wrong"]:
         lines += ["", "| Unexpected | Step | Seed | Switched on (s) | Expected | Result | Reason |",
                   "|---|---|---|---|---|---|---|"]
@@ -212,9 +215,13 @@ def plot(runs, ref, png) -> Path:
         rs = [r for r in runs if r["fault"] == fault and r["injected_s"] is not None]
         stop = [r for r in rs if r["result"] == "stop" and r.get("correct")]
         done = [r for r in rs if r["result"] == "done" and r.get("correct")]
-        bad = [r for r in rs if not r.get("correct")]
+        other = [r for r in rs if r["result"] == "stop" and r.get("safe") and not r.get("correct")]
+        bad = [r for r in rs if not r.get("safe")]
         ax.plot([r["injected_s"] for r in stop], [r["detect_s"] for r in stop], "o", ms=4, color="#1f6feb",
                 label="safe stop, expected reason")
+        if other:
+            ax.plot([r["injected_s"] for r in other], [r["detect_s"] for r in other], "D", ms=5, color="#e3a21a",
+                    label="safe stop, another check first")
         ax.plot([r["injected_s"] for r in done], [0] * len(done), "s", ms=4, color="#2e9d58",
                 label="finished (fault after its window)")
         if bad:
@@ -292,7 +299,7 @@ def main(argv=None) -> int:
     if args.plot:
         plot(runs, ref, args.plot)
     print(text)
-    return 0 if result["correct"] == result["runs"] else 1
+    return 0 if result["safe"] == result["runs"] else 1
 
 
 if __name__ == "__main__":
