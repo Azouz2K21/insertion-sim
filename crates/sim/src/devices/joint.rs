@@ -41,8 +41,10 @@ impl Fidelity {
 pub struct FidelityConfig {
     #[serde(default)]
     pub mode: Fidelity,
-    /// A new velocity command takes effect this many whole physics steps into the period (uniform, inclusive).
-    pub command_delay_steps: [u32; 2],
+    /// Largest physics step at high fidelity, s.
+    pub physics_dt_s: f64,
+    /// A new velocity command takes effect this long into its period, s, rounded to whole physics steps (uniform, inclusive).
+    pub command_delay_s: [f64; 2],
     /// Swap cell sensors (the insertion cell takes its own from the scenario).
     pub swap_encoder_noise_counts: f64,
     pub swap_ft_noise_n: f64,
@@ -50,13 +52,41 @@ pub struct FidelityConfig {
 }
 
 impl FidelityConfig {
-    /// Physics steps before this period's command applies: none at ideal fidelity.
-    pub fn draw_delay(&self, fidelity: Fidelity, rng: &mut SeededRng) -> usize {
+    /// Physics step at this fidelity: `base_s` (the model's or scenario's), capped at `physics_dt_s` at high fidelity.
+    pub fn physics_dt(&self, fidelity: Fidelity, base_s: f64) -> f64 {
         match fidelity {
-            Fidelity::Ideal => 0,
-            Fidelity::High => rng.integer(self.command_delay_steps) as usize,
+            Fidelity::Ideal => base_s,
+            Fidelity::High => base_s.min(self.physics_dt_s),
         }
     }
+
+    /// Physics steps of `dt` s before this period's command applies (under `steps`): none at ideal fidelity.
+    pub fn draw_delay(
+        &self,
+        fidelity: Fidelity,
+        dt: f64,
+        steps: usize,
+        rng: &mut SeededRng,
+    ) -> usize {
+        match fidelity {
+            Fidelity::Ideal => 0,
+            Fidelity::High => {
+                let [lo, hi] = self.command_delay_s.map(|s| (s / dt).round() as u32);
+                (rng.integer([lo, hi]) as usize).min(steps - 1)
+            }
+        }
+    }
+}
+
+/// Physics steps in one control period of `period_s`; an error unless it is a whole multiple of `dt`.
+pub fn steps_per_period(period_s: f64, dt: f64) -> Result<usize, String> {
+    let ratio = period_s / dt;
+    if dt <= 0.0 || ratio < 1.0 || (ratio - ratio.round()).abs() > 1e-9 {
+        return Err(format!(
+            "control period {period_s} s is not a whole multiple of the physics step {dt} s"
+        ));
+    }
+    Ok(ratio.round() as usize)
 }
 
 /// One joint's drive.

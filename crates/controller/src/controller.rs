@@ -88,7 +88,7 @@ impl Controller {
             counts_per_rev: config.encoders.counts_per_rev as f64,
             socket: SocketEstimator::new(c.tracker_alpha, c.tracker_beta),
             force: ContactForce::new(tool.payload_mass_kg, Duration::from_secs_f64(c.tare_s)),
-            faults: FaultDetector::new(config.faults.clone()),
+            faults: FaultDetector::new(config.faults.clone(), config.drives.rated_torque_nm),
             state: State::Approach,
             since: Duration::ZERO,
             settled: Hold::default(),

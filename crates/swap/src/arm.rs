@@ -156,7 +156,8 @@ pub struct Sensors {
     counts_per_rad: f64,
     ft: ForceTorque,
     rng: SeededRng,
-    /// Physics steps of this period before the new command applies.
+    /// Physics steps per control period, and those before the new command applies.
+    steps: usize,
     delay: usize,
     /// Last wrist reading: force (N) then torque (N m) in the tool frame.
     pub wrench: [f64; 6],
@@ -165,8 +166,14 @@ pub struct Sensors {
 }
 
 impl Sensors {
-    /// Sensors of arm `arm` (0 or 1) for this run seed.
-    pub fn new(robot: &RobotToml, fidelity: Fidelity, seed: u64, arm: usize) -> Sensors {
+    /// Sensors of arm `arm` (0 or 1) for this run seed, `steps` physics steps per control period.
+    pub fn new(
+        robot: &RobotToml,
+        fidelity: Fidelity,
+        seed: u64,
+        arm: usize,
+        steps: usize,
+    ) -> Sensors {
         let f = &robot.fidelity;
         let cpr = robot.encoders.counts_per_rev;
         let period_ns = (crate::cell::PERIOD * 1e9).round() as u64;
@@ -182,10 +189,16 @@ impl Sensors {
                 u64::from(f.swap_ft_latency_periods) * period_ns,
             ),
             rng: SeededRng::new(seed, [Stream::ArmA, Stream::ArmB][arm]),
+            steps,
             delay: 0,
             wrench: [0.0; 6],
             peak_force_n: 0.0,
         }
+    }
+
+    /// Physics steps per control period.
+    pub fn steps(&self) -> usize {
+        self.steps
     }
 
     /// True when the arm is read through sensor models.
@@ -319,7 +332,8 @@ impl ArmCtl {
             *c += (w - *c).clamp(-step, step);
         }
         let s = &mut self.sensors;
-        s.delay = s.timing.draw_delay(s.fidelity, &mut s.rng);
+        let dt = period / s.steps as f64;
+        s.delay = s.timing.draw_delay(s.fidelity, dt, s.steps, &mut s.rng);
     }
 
     /// Torques on the links for physics step `step` of the period from their true state, N m.

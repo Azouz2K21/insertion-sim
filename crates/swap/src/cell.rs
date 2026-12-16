@@ -10,11 +10,8 @@ use nalgebra::{Isometry3, Translation3, Vector3};
 use sim::rng::{SeededRng, Stream};
 use std::path::Path;
 
-/// Physics step, s.
-pub const DT: f64 = 0.0005;
-/// Control period, s (four physics steps).
+/// Control period, s (a whole number of physics steps).
 pub const PERIOD: f64 = 0.002;
-const STEPS_PER_PERIOD: usize = 4;
 /// State of charge of the battery that arrives in the drone and of the one waiting in the rack, %.
 pub const SOC_START: [f64; 2] = [18.0, 100.0];
 /// Hover time after the climb, s.
@@ -30,6 +27,8 @@ const TURN_RAD_S: f64 = 0.5;
 pub struct Params {
     /// Device model fidelity, fixed for a run; robot.toml's when None.
     pub fidelity: Option<sim::devices::Fidelity>,
+    /// Physics step, s, fixed for a run; the fidelity's when None.
+    pub physics_dt_s: Option<f64>,
     /// Scales every arm speed.
     pub speed_scale: f64,
     /// TCP pose error to twist, 1/s.
@@ -147,6 +146,7 @@ impl Default for Params {
     fn default() -> Params {
         Params {
             fidelity: None,
+            physics_dt_s: None,
             speed_scale: 1.0,
             tip_gain_per_s: 8.0,
             grip_force_n: 40.0,
@@ -462,9 +462,14 @@ impl Swap {
             world.set_arm(arm, &qs[arm], OPEN_M);
         }
         let fidelity = params.fidelity.unwrap_or(robot.fidelity.mode);
+        let dt = params
+            .physics_dt_s
+            .unwrap_or_else(|| robot.fidelity.physics_dt(fidelity, world.dt()));
+        let steps = sim::devices::steps_per_period(PERIOD, dt)?;
+        world.set_dt(dt);
         let arms = [A, B].map(|arm| {
             let kin = Kinematics::new(&robot.arm, world.base(arm));
-            let sensors = Sensors::new(&robot, fidelity, seed, arm);
+            let sensors = Sensors::new(&robot, fidelity, seed, arm, steps);
             let tuning = tuning(&params);
             ArmCtl::new(kin, &robot, &qs[arm], world.holding(arm), tuning, sensors)
         });
@@ -828,14 +833,15 @@ impl Swap {
             self.thrust = f.thrusts(self.t, &state, &rotors);
         }
         let mut contacts = Contacts::default();
-        for step in 0..STEPS_PER_PERIOD {
+        let (dt, steps) = (self.world.dt(), self.arms[A].sensors.steps());
+        for step in 0..steps {
             let mut input = Inputs {
                 thrust: self.thrust,
                 ..Inputs::default()
             };
             for arm in [A, B] {
                 let (q, qd) = (self.world.q(arm), self.world.qd(arm));
-                input.torque[arm] = self.arms[arm].torques(step, &q, &qd, DT);
+                input.torque[arm] = self.arms[arm].torques(step, &q, &qd, dt);
                 let q = self.world.fingers(arm);
                 input.finger[arm] = q.map(|q| self.grippers[arm].force(q));
             }

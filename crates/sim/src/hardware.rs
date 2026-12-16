@@ -103,7 +103,10 @@ impl Hardware {
             .map_err(|e| format!("robot.toml: {e}"))?;
         let robot: RobotConfig =
             toml::from_str(&robot_text).map_err(|e| format!("robot.toml: {e}"))?;
-        let mut cell = Cell::load(&setup.models.join("cell.xml"), s.physics_dt_s)?;
+        let fidelity = setup.fidelity.or(s.fidelity).unwrap_or(robot.fidelity.mode);
+        let dt = robot.fidelity.physics_dt(fidelity, s.physics_dt_s);
+        let steps = crate::devices::steps_per_period(s.control_period_s, dt)?;
+        let mut cell = Cell::load(&setup.models.join("cell.xml"), dt)?;
         if let Some(q) = s.start.joint_positions_rad {
             cell.set_arm(&q);
         }
@@ -135,7 +138,6 @@ impl Hardware {
             .collect();
         cell.set_socket(rest, motion);
         cell.set_debris(s.socket.debris);
-        let fidelity = setup.fidelity.or(s.fidelity).unwrap_or(robot.fidelity.mode);
         let hold = cell.holding_torque();
         let q0 = cell.q();
         let drives: Vec<JointDrive> = (0..6)
@@ -151,7 +153,7 @@ impl Hardware {
             scenario: s.name.clone(),
             scenario_sha256: format!("{:x}", Sha256::digest(setup.scenario_text.as_bytes())),
             seed: setup.seed,
-            physics_dt_s: s.physics_dt_s,
+            physics_dt_s: dt,
             control_period_s: s.control_period_s,
             sim_version: env!("CARGO_PKG_VERSION").into(),
             mujoco_version: mujoco::version(),
@@ -187,8 +189,8 @@ impl Hardware {
             log,
             period: 0,
             period_ns,
-            steps: s.steps_per_period(),
-            dt: s.physics_dt_s,
+            steps: steps as u32,
+            dt,
             end_ns: ns(s.duration_s),
             velocity: [0.0; 6],
             applied: [0.0; 6],
@@ -278,7 +280,12 @@ impl Hardware {
                 .set_joint_locked(j, !self.enabled || fx.stuck_joint[j]);
         }
         // The command takes effect a seeded number of whole physics steps into the period (none at ideal fidelity).
-        let delay = self.timing.draw_delay(self.fidelity, &mut self.rng_timing);
+        let delay = self.timing.draw_delay(
+            self.fidelity,
+            self.dt,
+            self.steps as usize,
+            &mut self.rng_timing,
+        );
         for s in 0..self.steps {
             if s as usize == delay {
                 self.applied = self.velocity;

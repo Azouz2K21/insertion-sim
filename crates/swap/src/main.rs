@@ -31,12 +31,16 @@ struct Args {
     /// Device model fidelity, ideal or high (default: models/robot.toml).
     #[arg(long)]
     fidelity: Option<sim::devices::Fidelity>,
+    /// Physics step, s; a whole fraction of the 2 ms control period (default: 0.5 ms at ideal fidelity, 0.25 ms at high).
+    #[arg(long)]
+    physics_dt: Option<f64>,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
     let params = Params {
         fidelity: args.fidelity,
+        physics_dt_s: args.physics_dt,
         ..Params::default()
     };
     if args.live {

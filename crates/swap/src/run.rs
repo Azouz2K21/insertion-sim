@@ -1,6 +1,6 @@
 //! A whole run in one process: the sequence to its end, the MCAP log and `summary.json`.
 
-use crate::cell::{arm_name, Level, Limits, Note, Params, Swap, DT, PERIOD};
+use crate::cell::{arm_name, Level, Limits, Note, Params, Swap, PERIOD};
 use crate::log::{num, nums, object, text, Log};
 use crate::stream;
 use crate::world::{A, B};
@@ -162,7 +162,7 @@ pub fn run(
     let mut info = vec![
         ("model", text("models/swap_cell.xml")),
         ("seed", seed.to_string()),
-        ("physics_dt_s", num(DT, 6)),
+        ("physics_dt_s", num(swap.world.dt(), 6)),
         ("control_period_s", num(PERIOD, 6)),
         (
             "steps",
@@ -331,7 +331,7 @@ fn summary_json(s: &mut Swap, seed: u64, hash: &str, wall_s: f64) -> String {
         ("sim_time_s", num(s.t, 3)),
         ("wall_time_s", num(wall_s, 2)),
         ("real_time_factor", num(rtf, 1)),
-        ("physics_dt_s", num(DT, 6)),
+        ("physics_dt_s", num(s.world.dt(), 6)),
         ("control_period_s", num(PERIOD, 6)),
         ("params", params_json(&s.params)),
         ("steps", format!("[{}]", steps.join(","))),

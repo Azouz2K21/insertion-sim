@@ -109,6 +109,16 @@ fn find(model: &Model, kind: Obj, name: &str) -> Result<usize, String> {
 }
 
 impl World {
+    /// Physics step, s.
+    pub fn dt(&self) -> f64 {
+        self.model.timestep()
+    }
+
+    /// Change the physics step, s.
+    pub fn set_dt(&mut self, dt: f64) {
+        self.model.set_timestep(dt);
+    }
+
     /// Load the cell at its reference pose.
     pub fn load(path: &Path) -> Result<World, String> {
         let model = Model::from_xml(path)?;

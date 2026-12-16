@@ -83,11 +83,15 @@ pub struct FaultDetector {
     lag: [f64; JOINTS],
     free_force: Hold,
     saturated: [Hold; JOINTS],
+    rated_nm: [f64; JOINTS],
 }
 
+/// A drive saturated at this share of its rated torque or more is taken as blocked, not limited.
+const BLOCKED_SHARE: f64 = 0.95;
+
 impl FaultDetector {
-    /// Checks with the given thresholds.
-    pub fn new(config: FaultConfig) -> Self {
+    /// Checks with the given thresholds, for drives of these rated torques.
+    pub fn new(config: FaultConfig, rated_nm: [f64; JOINTS]) -> Self {
         FaultDetector {
             config,
             losses: VecDeque::new(),
@@ -96,6 +100,7 @@ impl FaultDetector {
             lag: [0.0; JOINTS],
             free_force: Hold::default(),
             saturated: [Hold::default(); JOINTS],
+            rated_nm,
         }
     }
 
@@ -182,8 +187,20 @@ impl FaultDetector {
 
     fn torque_limit(&mut self, e: &Evidence) -> Option<Fault> {
         let mut found = false;
-        for (hold, drive) in self.saturated.iter_mut().zip(&e.inputs.drives) {
-            found |= hold.update(drive.torque_limited, e.now) >= self.config.torque_hold_s;
+        for ((hold, drive), rated) in self
+            .saturated
+            .iter_mut()
+            .zip(&e.inputs.drives)
+            .zip(self.rated_nm)
+        {
+            // Saturated below its rating: the drive cannot deliver. At its rating: something blocks the joint, which the following-error check names.
+            let blocked = drive.torque_nm.abs() >= BLOCKED_SHARE * rated;
+            let limit = if blocked {
+                self.config.blocked_hold_s
+            } else {
+                self.config.torque_hold_s
+            };
+            found |= hold.update(drive.torque_limited, e.now) >= limit;
         }
         found.then_some(Fault::TorqueLimit)
     }
@@ -197,7 +214,7 @@ mod tests {
     #[test]
     fn message_loss_tolerates_a_few_per_window() {
         let config = test_config().faults;
-        let mut faults = FaultDetector::new(config.clone());
+        let mut faults = FaultDetector::new(config.clone(), test_config().drives.rated_torque_nm);
         for k in 0..10 * config.loss_window {
             let lost = k % config.loss_window < config.loss_tolerated;
             assert_eq!(faults.bus(lost), None, "cycle {k}");
@@ -210,7 +227,8 @@ mod tests {
 
     #[test]
     fn quiet_inputs_raise_nothing() {
-        let mut faults = FaultDetector::new(test_config().faults);
+        let config = test_config();
+        let mut faults = FaultDetector::new(config.faults, config.drives.rated_torque_nm);
         let mut inputs = Inputs::default();
         inputs.encoders.iter_mut().for_each(|r| r.valid = true);
         for k in 0..100u64 {
@@ -227,5 +245,40 @@ mod tests {
             };
             assert_eq!(faults.devices(&e), None);
         }
+    }
+
+    #[test]
+    fn saturation_at_the_rating_waits_for_the_following_error_check() {
+        let config = test_config();
+        let (torque_hold, blocked_hold) =
+            (config.faults.torque_hold_s, config.faults.blocked_hold_s);
+        let rated = config.drives.rated_torque_nm[2];
+        let first = |torque_nm: f64| {
+            let mut faults =
+                FaultDetector::new(config.faults.clone(), config.drives.rated_torque_nm);
+            let mut inputs = Inputs::default();
+            inputs.drives[2] = hal::DriveStatus {
+                enabled: true,
+                torque_limited: true,
+                torque_nm,
+            };
+            (0..1000u64)
+                .map(|k| Duration::from_millis(2 * k))
+                .find(|&now| {
+                    faults.torque_limit(&Evidence {
+                        now,
+                        inputs: &inputs,
+                        q: &[0.0; JOINTS],
+                        commanded: &[0.0; JOINTS],
+                        contact: None,
+                        tip_to_socket_m: None,
+                        tracker_stamp: None,
+                    }) == Some(Fault::TorqueLimit)
+                })
+                .unwrap()
+                .as_secs_f64()
+        };
+        assert!((first(0.5 * rated) - torque_hold).abs() < 0.003);
+        assert!((first(-rated) - blocked_hold).abs() < 0.003);
     }
 }

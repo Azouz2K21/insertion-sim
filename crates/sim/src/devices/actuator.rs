@@ -277,8 +277,10 @@ impl Actuator {
             return;
         }
         let l = &self.p.loops;
-        // Anti-windup: the position reference holds while the torque is saturated and is kept within the following limit.
-        if !self.saturated {
+        // Anti-windup: the position reference follows the motor while the torque saturates, so a lifted limit brings no catch-up lurch.
+        if self.saturated {
+            self.q_ref = angle;
+        } else {
             self.q_ref += command * t;
         }
         let e = (self.q_ref - angle).clamp(-l.following_limit_rad, l.following_limit_rad);
@@ -448,55 +450,111 @@ mod tests {
     use super::*;
     use crate::rng::Stream;
 
-    fn config() -> ActuatorsConfig {
+    fn params(j: usize) -> ActuatorParams {
         let text =
             std::fs::read_to_string(crate::hardware::default_models().join("robot.toml")).unwrap();
         let t: toml::Table = text.parse().unwrap();
-        t["actuators"].clone().try_into().unwrap()
+        let c: ActuatorsConfig = t["actuators"].clone().try_into().unwrap();
+        c.joint(j, [330.0, 330.0, 150.0, 56.0, 56.0, 56.0][j])
     }
 
-    const RATED: [f64; 6] = [330.0, 330.0, 150.0, 56.0, 56.0, 56.0];
+    #[test]
+    fn friction_is_smooth_through_zero_and_peaks_at_breakaway() {
+        let f = params(1).friction;
+        assert_eq!(f.torque(0.0, 0.0).0, 0.0);
+        let near = f.torque(1e-4, 0.0).0;
+        assert!(near > 0.0 && near < 0.1 * f.breakaway_nm, "{near}");
+        let peak = (1..200)
+            .map(|k| f.torque(k as f64 * 1e-3, 0.0).0)
+            .fold(0.0, f64::max);
+        assert!(
+            (peak - f.breakaway_nm).abs() < 0.03 * f.breakaway_nm,
+            "{peak}"
+        );
+        let fast = f.torque(1.0, 0.0).0;
+        assert!(
+            (fast - f.coulomb_nm - f.viscous_nm_s_rad).abs() < 1e-6,
+            "{fast}"
+        );
+        assert!((f.torque(1.0, 100.0).0 - fast - 10.0).abs() < 1e-6);
+        assert_eq!(f.torque(-0.3, 50.0).0, -f.torque(0.3, 50.0).0);
+    }
 
     #[test]
-    fn probe_holding_ring() {
-        let c = config();
-        let mut rng = SeededRng::new(1, Stream::MotorEncoders);
-        for (j, inertia, load) in [
-            (1, 16.0, 90.0),
-            (0, 6.4, 0.0),
-            (2, 4.46, 69.0),
-            (3, 0.29, 9.0),
-            (4, 0.8, 0.0),
-            (5, 0.0128, 0.0),
-            (5, 0.0017, 0.0),
-        ] {
-            let mut b = Bench::new(c.joint(j, RATED[j]), inertia, load);
-            let mut lo = f64::MAX;
-            let mut hi = f64::MIN;
-            for k in 0..8000 {
-                let kick = if k == 100 { 2000.0 * inertia } else { 0.0 };
-                b.step(0.0, kick, &mut rng);
-                if k > 6000 {
-                    lo = lo.min(b.q);
-                    hi = hi.max(b.q);
-                }
-            }
-            let mut peaks = vec![];
-            let mut b = Bench::new(c.joint(j, RATED[j]), inertia, load);
-            let mut prev = 0.0;
-            for k in 0..2000 {
-                let kick = if k == 10 { 2000.0 * inertia } else { 0.0 };
-                b.step(0.0, kick, &mut rng);
-                if k % 20 == 0 {
-                    peaks.push(format!("{:.2e}", b.q - prev));
-                    prev = b.q;
-                }
-            }
-            println!(
-                "joint {j} I {inertia}: p2p after 3 s {:.3e} rad; {}",
-                hi - lo,
-                peaks[..40].join(" ")
+    fn friction_slope_matches_finite_differences() {
+        let f = params(2).friction;
+        for w in [-0.5, -0.02, -0.001, 0.0, 0.0005, 0.01, 0.03, 0.4] {
+            let h = 1e-7;
+            let fd = (f.torque(w + h, 30.0).0 - f.torque(w - h, 30.0).0) / (2.0 * h);
+            let slope = f.torque(w, 30.0).1;
+            assert!(
+                (fd - slope).abs() < 1e-3 * slope.abs().max(1.0),
+                "{w}: {fd} {slope}"
             );
         }
+    }
+
+    #[test]
+    fn starts_in_equilibrium_holding_its_load() {
+        let mut rng = SeededRng::new(1, Stream::MotorEncoders);
+        let mut b = Bench::new(params(1), 15.9, 90.0);
+        for _ in 0..2000 {
+            b.step(0.0, 0.0, &mut rng);
+        }
+        assert!(b.q.abs() < 2e-5, "{}", b.q);
+        // The current-based estimate misses what friction holds: at most its level at this load.
+        let f = &b.actuator.params().friction;
+        let est = b.actuator.torque_estimate();
+        assert!(
+            (est - 90.0).abs() < f.coulomb_nm + (1.0 - f.efficiency) * 90.0,
+            "{est}"
+        );
+        let (theta, _) = b.actuator.motor();
+        assert!((theta - b.q - 90.0 / b.actuator.params().stiffness_nm_rad).abs() < 2e-5);
+    }
+
+    #[test]
+    fn disabled_drive_brakes_the_motor_and_cuts_the_current() {
+        let mut rng = SeededRng::new(1, Stream::MotorEncoders);
+        let mut b = Bench::new(params(3), 0.3, 0.0);
+        b.actuator.start_period(false);
+        let (theta, _) = b.actuator.motor();
+        for _ in 0..100 {
+            b.step(1.0, 0.0, &mut rng);
+        }
+        assert_eq!(b.actuator.motor(), (theta, 0.0));
+        assert!(b.actuator.current().abs() < 1e-6);
+        assert!(!b.actuator.status().enabled && b.actuator.status().torque_nm == 0.0);
+    }
+
+    #[test]
+    fn fault_limit_caps_the_current() {
+        let mut rng = SeededRng::new(1, Stream::MotorEncoders);
+        let p = params(1);
+        let mut a = Actuator::new(p, 0.0, 0.0);
+        for _ in 0..200 {
+            a.step(1.0, 0.0, 0.0, 0.0005, Some(60.0), &mut rng);
+        }
+        assert!(
+            (a.torque_estimate() - 60.0).abs() < 1e-6,
+            "{}",
+            a.torque_estimate()
+        );
+        assert!(a.status().torque_limited);
+    }
+
+    #[test]
+    fn same_seed_same_torques() {
+        let run = || {
+            let mut rng = SeededRng::new(4, Stream::MotorEncoders);
+            let mut b = Bench::new(params(2), 4.0, 60.0);
+            (0..500)
+                .map(|k| {
+                    b.step(0.1 * (k as f64 * 0.01).sin(), 0.0, &mut rng)
+                        .to_bits()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(run(), run());
     }
 }

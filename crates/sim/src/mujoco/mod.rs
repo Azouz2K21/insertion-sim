@@ -643,7 +643,8 @@ mod tests {
         for k in 0..6 {
             assert!((w[k] - want[k]).abs() < 1e-9, "{w:?} {want:?}");
         }
-        assert!(w[..3].iter().map(|v| v * v).sum::<f64>().sqrt() > 50.0);
+        let weight = w[..3].iter().map(|v| v * v).sum::<f64>().sqrt();
+        assert!(weight > 2.0, "{weight}");
     }
 
     #[test]

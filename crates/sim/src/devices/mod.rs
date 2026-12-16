@@ -8,10 +8,10 @@ mod force_torque;
 mod joint;
 mod tracker;
 
-pub use actuator::{Actuator, ActuatorParams, ActuatorsConfig, Friction, Loops};
+pub use actuator::{Actuator, ActuatorParams, ActuatorsConfig, Bench, Friction, Loops};
 pub use delay::DelayLine;
 pub use drive::Drive;
 pub use encoder::Encoder;
 pub use force_torque::ForceTorque;
-pub use joint::{Fidelity, FidelityConfig, JointDrive};
+pub use joint::{steps_per_period, Fidelity, FidelityConfig, JointDrive};
 pub use tracker::Tracker;

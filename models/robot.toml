@@ -50,13 +50,14 @@ frozen_hold_s = 0.02             # encoder counts unchanged this long while the 
 moving_rad_s = 0.02              # a joint counts as commanded to move above this speed
 stuck_lag_rad = 0.003            # following error (leaky, see stuck_leak_s) that means a stuck joint; healthy joints stay under 0.7 mrad
 stuck_leak_s = 0.5
-ft_free_limit_n = 20.0           # contact force allowed with the tip far from the socket; the approach accelerating the 6.33 kg tool reads 13 N
+ft_free_limit_n = 25.0           # contact force allowed with the tip far from the socket; the approach accelerating the 6.33 kg tool reads up to 15 N with rigid joints, 21 N with flexible ones
 ft_plausible_n = 250.0           # no real contact can exceed this: the controller aborts at 100 N
 contact_clearance_m = 0.01       # the tip is far from the socket beyond this distance from the bore
 ft_hold_s = 0.01
 ft_max_age_s = 0.01              # normal age 2 ms (1 period)
 tracker_max_age_s = 0.04         # normal age up to 20 ms (5 periods plus the 10 ms tracker period)
-torque_hold_s = 0.05             # saturation this long; a stuck joint saturates its drive too, and its following error names it first
+torque_hold_s = 0.05             # saturation below the rated torque this long: the drive cannot deliver
+blocked_hold_s = 0.25            # saturation at the rated torque this long: a blocked joint, left this long to the following-error check (stuck_joint)
 loss_window = 50                 # cycles
 loss_tolerated = 2               # lost frames or commands tolerated per window
 
@@ -74,7 +75,8 @@ sensed_com_m = [0.0003, 0.0013, 0.2189]                 # its centre of mass in 
 
 [fidelity]
 mode = "high"                    # "ideal": the PI drives above on the true joint speed, rigid joints (the original model); "high": [actuators] below
-command_delay_steps = [1, 2]     # a new velocity command takes effect 1 or 2 physics steps (0.5 or 1.0 ms, seeded) into its period: bus transfer plus drive cycle
+physics_dt_s = 0.00025           # physics step at high fidelity (the scenario's or model's step when smaller); ideal keeps the scenario's step
+command_delay_s = [0.0005, 0.001]  # a new velocity command takes effect 0.5 to 1.0 ms (whole physics steps, seeded) into its period: bus transfer plus drive cycle
 swap_encoder_noise_counts = 1.0  # swap cell sensors: the nominal insertion scenario's values
 swap_ft_noise_n = 0.5
 swap_ft_latency_periods = 1
@@ -101,7 +103,7 @@ velocity_kp = [1200.0, 1800.0, 600.0, 120.0, 120.0, 120.0]                     #
 velocity_ki = [24000.0, 36000.0, 12000.0, 3600.0, 3600.0, 3600.0]               # N m per rad
 following_limit_rad = 0.005                                                # position error kept at most; the reference also holds while the torque saturates (anti-windup)
 friction_feedforward = 0.8                                                 # friction feedforward from the commanded speed; assumption: the drive's friction model is 20 % short of the joint's
-feedforward_smoothing_rad_s = 0.002                                        # the feedforward's Coulomb part changes sign over this commanded speed
+feedforward_smoothing_rad_s = 0.01                                         # the feedforward's Coulomb part changes sign over this commanded speed
 speed_filter_hz = 2000.0                                                   # first-order filter on the encoder difference speed
 motor_counts_per_rev = 131072                                              # assumption: 17-bit motor encoder
 motor_encoder_noise_counts = 0.5                                           # assumption: interpolation noise, standard deviation

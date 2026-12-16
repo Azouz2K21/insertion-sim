@@ -73,3 +73,14 @@ rust_test(
         "//crates/controller",
     ],
 )
+
+# Actuator-level checks of the high-fidelity joint model (docs/fidelity.md).
+rust_test(
+    name = "actuator_checks",
+    srcs = ["tests/actuator_checks.rs"],
+    data = ["//:models"],
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [":sim"],
+)

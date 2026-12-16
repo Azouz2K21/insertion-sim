@@ -12,6 +12,7 @@ pub struct Config {
     pub tool: Option<ToolConfig>,
     pub controller: ControllerConfig,
     pub faults: FaultConfig,
+    pub drives: DrivesConfig,
 }
 
 impl Config {
@@ -98,8 +99,15 @@ pub struct FaultConfig {
     pub ft_max_age_s: f64,
     pub tracker_max_age_s: f64,
     pub torque_hold_s: f64,
+    pub blocked_hold_s: f64,
     pub loss_window: usize,
     pub loss_tolerated: usize,
+}
+
+/// The joint drives as the robot software knows them.
+#[derive(Clone, Debug, Deserialize)]
+pub struct DrivesConfig {
+    pub rated_torque_nm: [f64; 6],
 }
 
 /// Placeholder tool for tests until the model export writes `[tool]`: a 10 cm plug along the flange z axis.

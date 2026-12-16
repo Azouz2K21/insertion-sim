@@ -87,9 +87,10 @@ async fn frames_answer_commands_in_order_and_runs_repeat_bit_for_bit() {
     let (frames, stats) = run(8371, &a, u64::MAX).await;
     let expected: Vec<(u64, u64)> = (0..50).map(|k| (k, (k + 1) * PERIOD_NS)).collect();
     assert_eq!(frames, expected);
+    // Eight 0.25 ms physics steps per 2 ms period at high fidelity, the default.
     assert_eq!(
         (stats.cycles, stats.physics_steps, stats.sim_time_ns),
-        (50, 200, 100_000_000)
+        (50, 400, 100_000_000)
     );
     run(8372, &b, u64::MAX).await;
     let (ma, mb) = (messages(&a), messages(&b));
