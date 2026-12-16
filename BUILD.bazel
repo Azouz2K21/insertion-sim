@@ -16,3 +16,9 @@ filegroup(
     srcs = glob(["scenarios/*.toml"]),
     visibility = ["//visibility:public"],
 )
+
+filegroup(
+    name = "thread_scenarios",
+    srcs = glob(["scenarios/thread/*.toml"]),
+    visibility = ["//visibility:public"],
+)

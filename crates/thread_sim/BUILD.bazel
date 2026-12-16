@@ -1,0 +1,42 @@
+load("@crates//:defs.bzl", "all_crate_deps")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+# MuJoCo comes in through //crates/sim, as for the sim binary.
+rust_library(
+    name = "thread_sim",
+    srcs = glob(
+        ["src/**/*.rs"],
+        exclude = ["src/main.rs"],
+    ),
+    compile_data = ["//:thread_scenarios"],
+    proc_macro_deps = all_crate_deps(proc_macro = True),
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/thread_sim"},
+    version = "0.1.0",
+    visibility = ["//visibility:public"],
+    deps = all_crate_deps(normal = True) + [
+        "//crates/proto",
+        "//crates/sim",
+    ],
+)
+
+rust_binary(
+    name = "thread_sim_bin",
+    srcs = ["src/main.rs"],
+    proc_macro_deps = all_crate_deps(proc_macro = True),
+    version = "0.1.0",
+    deps = all_crate_deps(normal = True) + [
+        ":thread_sim",
+        "//crates/proto",
+        "//crates/sim",
+    ],
+)
+
+rust_test(
+    name = "thread_sim_test",
+    crate = ":thread_sim",
+    data = [
+        "//:models",
+        "//:thread_scenarios",
+    ],
+    deps = all_crate_deps(normal_dev = True),
+)
