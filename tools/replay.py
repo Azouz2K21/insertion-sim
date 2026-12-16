@@ -16,6 +16,7 @@ import mujoco  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
+import look  # noqa: E402
 import report  # noqa: E402
 import runlog  # noqa: E402
 
@@ -27,17 +28,9 @@ WIDTH, HEIGHT = 512, 416  # each half of a frame; multiples of 16 for the MP4 en
 GIF_COLOURS = 128
 
 
-def load_model():
-    """The cell with a sky, a floor and a light added for rendering; returns (model, data)."""
-    spec = mujoco.MjSpec.from_file(str(MODEL))
-    spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX, builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
-                     rgb1=[0.97, 0.98, 1.0], rgb2=[0.75, 0.8, 0.86], width=256, height=256)
-    spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[10, 10, 0.05], rgba=[0.8, 0.82, 0.85, 1],
-                            contype=0, conaffinity=0)
-    spec.worldbody.add_light(pos=[1, -1, 3], dir=[-0.3, 0.3, -1], diffuse=[0.6, 0.6, 0.6], castshadow=0,
-                             type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL)
-    model = spec.compile()
-    return model, mujoco.MjData(model)
+def load_model(preset: str = "full", debris: bool = False):
+    """The cell with the render-only look (tools/look.py, tools/dress.py); returns (model, data)."""
+    return look.load(MODEL, WIDTH, HEIGHT, preset, debris)
 
 
 def pose(model, data, truth) -> None:
@@ -104,15 +97,15 @@ def render(folder: Path, fps: float = 10.0, speed: float = 1.0, mp4: bool = True
     truths = runlog.by_channel(records, "/truth")
     times = [t.sim_time_ns / 1e9 for t in truths]
     panel = Panel(report.series(records), summary.get("criteria", {}), summary.get("scenario", run.scenario))
-    model, data = load_model()
+    model, data = load_model(debris=summary.get("debris", "debris" in run.scenario))
     camera = mujoco.MjvCamera()
     aim(camera, truths[0])
-    with mujoco.Renderer(model, HEIGHT, WIDTH) as renderer:
+    with look.renderer(model, HEIGHT, WIDTH) as renderer:
 
         def frame(t):
             pose(model, data, at(truths, times, t))
             renderer.update_scene(data, camera=camera)
-            return np.hstack([renderer.render(), panel.image(t)])
+            return np.hstack([look.grade(renderer.render()), panel.image(t)])
 
         # one palette for all frames, from the first and the last: no flicker, small frame-to-frame changes
         sample = np.vstack([frame(0.0), frame(times[-1])])

@@ -23,7 +23,7 @@ def main(argv=None) -> int:
     truths = runlog.by_channel(records, "/truth")
     times = [t.sim_time_ns / 1e9 for t in truths]
     spans = report.spans(report.series(records))
-    model, data = replay.load_model()
+    model, data = replay.load_model("live", "debris" in runlog.by_channel(records, "/run")[0].scenario)
     replay.pose(model, data, truths[0])
     with mujoco.viewer.launch_passive(model, data) as viewer:
         replay.aim(viewer.cam, truths[0])

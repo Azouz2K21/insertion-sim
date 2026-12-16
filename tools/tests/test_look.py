@@ -76,3 +76,20 @@ def test_the_look_renders():
         renderer.update_scene(data, camera=camera)
         img = renderer.render()
     assert img.shape == (240, 320, 3) and img.std() > 10
+
+
+def test_the_debris_shows_only_when_asked():
+    for debris in (False, True):
+        model, _ = look.load(CELL, 320, 240, debris=debris)
+        g = model.geom("debris")
+        assert (model.geom_rgba[g.id][3] > 0) == debris and (model.geom_group[g.id] == 2) == debris
+
+
+def test_each_hidden_collision_box_has_a_drawn_twin_on_its_body():
+    model, _ = look.load(CELL, 320, 240)
+    hidden = [i for i in range(model.ngeom) if model.geom_group[i] == 3 and model.geom_contype[i]]
+    assert hidden
+    for i in hidden:
+        twins = [j for j in range(model.ngeom) if model.geom_bodyid[j] == model.geom_bodyid[i]
+                 and model.geom_group[j] == 2 and not model.geom_contype[j]]
+        assert twins, model.geom(i).name

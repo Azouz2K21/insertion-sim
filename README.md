@@ -130,6 +130,8 @@ What the platform found: twelve bugs, one of them in the simulator itself ([docs
 
 Not simulated: a real fieldbus's protocol and timing (gRPC carries the same contents), an RTOS (paced runs are soft real time on a desktop OS), motor heating, backlash, cable forces and firmware. The device parameters are assumptions with stated reasons, not fitted to hardware; only the joint speed limits come from the datasheet. Known limits: [docs/results.md](docs/results.md#known-limits).
 
+The pictures add render-only detail: the gripper and module housings, the socket's base plate, back wall and motion stage, the stands and the hall (`tools/dress.py`, `tools/look.py`). They are drawn over the same collision shapes; physics sees only `models/cell.xml`.
+
 ## Run it
 
 ```
