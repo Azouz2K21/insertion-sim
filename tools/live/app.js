@@ -21,7 +21,7 @@ function el(tag, cls, text) {
 }
 
 const pretty = (name) => String(name).replace(/_/g, " ");
-const label = (name) => pretty(String(name).replace(/_(mm|n|nm|pct|kg|deg|s)$/i, ""));
+const label = (name) => pretty(String(name).replace(/(_(per|mm|n|nm|pct|kg|deg|m|s))+$/i, ""));
 const fmtVal = (v) => (typeof v === "boolean" ? (v ? "yes" : "no") : typeof v !== "number" || !isFinite(v) ? "–"
   : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
 
@@ -159,16 +159,17 @@ function buildSteps(steps) {
 }
 
 function renderSteps(st, failing) {
-  const i = st.step_index;
+  const end = app.end, i = end && end.done ? app.stepEls.length : st.step_index;
   app.stepEls.forEach((d, k) => {
     const tm = app.stepTimes[k];
     let cls = "step", time = " ";
     if (k < i) {
       cls += " done";
-      time = tm && tm.end !== undefined ? `${(tm.end - tm.start).toFixed(1)} s` : "done";
+      const stop = tm && (tm.end ?? (end && end.done ? end.t : undefined));
+      time = stop !== undefined ? `${(stop - tm.start).toFixed(1)} s` : "done";
     } else if (k === i) {
-      cls += " current" + (failing ? " alert" : "");
-      time = tm ? `${(st.t - tm.start).toFixed(1)} s` : "";
+      cls += " current" + (failing || end ? " alert" : "");
+      time = tm ? `${((end ? end.t : st.t) - tm.start).toFixed(1)} s` : "";
     }
     d.className = cls;
     d.lastChild.textContent = time;
@@ -388,6 +389,7 @@ function buildView(camera) {
 
 function resetRun() {
   app.lastT = null;
+  app.end = null;
   app.marks = [];
   app.stepTimes = [];
   app.peaks = {};
@@ -436,6 +438,11 @@ function onState(st) {
 }
 
 function addEvent(ev) {
+  const text = String(ev.text || "");
+  // the cell keeps streaming after the end: its events say how the run ended
+  if (/^sequence done/.test(text)) app.end = { t: +ev.t, done: true };
+  else if (/^safe stop/.test(text)) app.end = { t: +ev.t, done: false, text };
+  app.domDirty = true;
   const list = $("events");
   const mine = ev.source === "dashboard";
   const li = el("li", `${ev.level || "info"}${mine ? " you" : ""} fresh`);
@@ -449,11 +456,13 @@ function renderDom() {
   const failing = renderChecks(st);
   renderSteps(st, failing);
   $("sim-time").textContent = `${st.t.toFixed(2)} s`;
-  $("step-now").textContent = st.step_index >= n ? "done" : `${st.step_index + 1}/${n} · ${pretty(st.step)}`;
+  const where = `${Math.min(st.step_index, n - 1) + 1}/${n} · ${pretty(st.step)}`;
+  const done = st.step_index >= n || (app.end && app.end.done);
+  $("step-now").textContent = done ? "done" : app.end ? `stopped in ${where}` : where;
   const chip = $("latch-chip");
   chip.className = "chip " + (st.latched ? "latched" : "unlatched");
   $("latch").textContent = st.latched ? "locked" : "open";
-  $("travel").textContent = `${(+st.button_travel_mm || 0).toFixed(2)} mm`;
+  $("travel").textContent = `${Math.max(0, +st.button_travel_mm || 0).toFixed(2)} mm`;
   syncControls(st);
 }
 
@@ -461,7 +470,8 @@ function status() {
   const now = performance.now();
   if (!app.connected) return ["offline", "disconnected"];
   if (!app.latest || now - app.lastStateAt > 2000) return ["offline", "no data from the cell"];
-  if (app.latest.step_index >= app.stepEls.length) return ["done", "sequence done"];
+  if (app.latest.step_index >= app.stepEls.length || (app.end && app.end.done)) return ["done", "sequence done"];
+  if (app.end) return ["stopped", "safe stop"];
   if (app.paused || now - app.lastAdvanceAt > 800) return ["paused", "paused"];
   const failing = Object.values(app.latest.checks || {}).filter((c) => !c.ok).length;
   if (failing) return ["holding", `${failing} check${failing > 1 ? "s" : ""} failing`];

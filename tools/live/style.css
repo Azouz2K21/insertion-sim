@@ -81,7 +81,7 @@ button.on { background: #2d4a6b; border-color: #3d6896; }
 .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .pill.running { color: var(--good); background: rgba(10, 172, 35, 0.12); }
 .pill.paused { color: var(--warn); background: rgba(251, 179, 21, 0.12); }
-.pill.holding, .pill.offline { color: var(--critical); background: rgba(220, 60, 61, 0.14); }
+.pill.holding, .pill.offline, .pill.stopped { color: var(--critical); background: rgba(220, 60, 61, 0.14); }
 .pill.done { color: var(--accent); background: rgba(51, 140, 237, 0.14); }
 
 /* layout */

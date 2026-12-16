@@ -227,12 +227,14 @@ def test_mock_inverse_kinematics_reaches_its_targets():
 
 def test_mock_sequence_runs_to_the_end_with_every_check_passing():
     mock = live_mock.Mock()
-    states = []
+    states, events = [], []
     for _ in range(40 * live_mock.RATE):
         mock.tick(1 / live_mock.RATE)
         states += [m for m in mock.out if m["type"] == "state"]
+        events += [m["text"] for m in mock.out if m["type"] == "event"]
         mock.out.clear()
     assert states[-1]["step"] == "done" and states[-1]["latched"]
+    assert any(text.startswith("sequence done") for text in events)  # the end the page looks for, as swap says it
     assert all(c["ok"] for s in states for c in s["checks"].values())
     assert max(s["button_travel_mm"] for s in states) >= live_mock.RELEASE_MM
 

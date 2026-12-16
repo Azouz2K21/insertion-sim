@@ -262,7 +262,7 @@ class Mock:
                 self.step, self.wp = self.step + 1, 0
                 if self.step == len(STEPS):
                     self.done = True
-                    self.event(f"sequence complete in {self.t:.1f} s")
+                    self.event(f"sequence done in {self.t:.1f} s")
                 else:
                     self.event(f"step {self.step + 1}/{len(STEPS)}: {STEPS[self.step][0]}")
 
