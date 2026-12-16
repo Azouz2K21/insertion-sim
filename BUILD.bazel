@@ -2,6 +2,7 @@
 exports_files([
     "models/robot.toml",
     "proto/insertion/v1/hal.proto",
+    "proto/thread/v1/thread.proto",
 ])
 
 filegroup(
@@ -13,5 +14,11 @@ filegroup(
 filegroup(
     name = "scenarios",
     srcs = glob(["scenarios/*.toml"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "thread_scenarios",
+    srcs = glob(["scenarios/thread/*.toml"]),
     visibility = ["//visibility:public"],
 )

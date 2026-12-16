@@ -153,3 +153,6 @@ impl std::fmt::Display for HalError {
 }
 
 impl std::error::Error for HalError {}
+
+/// Hardware abstraction of the thread-insertion cell.
+pub mod thread;

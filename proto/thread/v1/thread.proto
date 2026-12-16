@@ -1,0 +1,168 @@
+syntax = "proto3";
+
+// Thread-insertion cell: messages between the robot software and the (simulated) hardware, plus sim-only telemetry.
+// Units are in the field names or comments: um (micrometre), mN, um/s. Axes: 0 X, 1 Y, 2 Z, 3 W (insertion), 4 P (thread holder).
+package thread.v1;
+
+// One bus cycle per control period: the robot sends Command k, the hardware runs one period and answers SensorFrame k.
+service ThreadBus {
+  rpc Cycle(stream Command) returns (stream SensorFrame);
+}
+
+// Process data from the robot to the stage drives, once per cycle.
+message Command {
+  uint64 seq = 1;
+  repeated double axis_velocity = 2;   // m/s, one per axis (5)
+  bool drives_enabled = 3;             // false: drives off, brakes on
+  ControllerStatus status = 4;         // diagnostics for the logger; the hardware ignores it
+}
+
+// What the controller reports about itself each cycle (logged, never acted on by the hardware).
+message ControllerStatus {
+  string state = 1;                    // Acquire, Move, Track, Insert, Release, Retract, Verify, Done, SafeRetract, SafeStop
+  string fault = 2;                    // detected fault, empty when none
+  int32 target = 3;                    // target id being worked on, -1 when none
+  string mode = 4;                     // motion compensation: predict, delayed, none
+  double surface_ref_um = 5;           // surface height the controller tracks (base frame z)
+  double surface_vel_ref_um_s = 6;
+  double tip_ref_um = 7;               // commanded needle tip height
+  double depth_est_um = 8;             // estimated tip depth in tissue
+  double cardiac_hz = 9;               // estimator frequencies (0 before acquisition)
+  double respiratory_hz = 10;
+  bool gate_open = 11;
+  double innovation_um = 12;           // last depth-sensor innovation of the motion estimator
+  double stiffness_est_n_m = 13;       // tissue stiffness identified during the last dimple
+  repeated string skipped = 14;        // "<target>:<reason>" for every target given up so far
+}
+
+// Process data from the hardware to the robot, one per cycle.
+message SensorFrame {
+  uint64 seq = 1;                      // equals the Command seq this frame answers
+  uint64 sim_time_ns = 2;              // hardware clock at the end of the period
+  bool frame_lost = 3;
+  uint64 applied_command_seq = 4;
+  repeated Encoder encoders = 5;       // one per axis
+  repeated Drive drives = 6;
+  DepthSample depth = 7;               // OCT-like depth sensor
+  ForceSample needle_force = 8;        // axial load cell in the needle holder
+  CameraFrame camera = 9;              // surgical camera
+}
+
+message Encoder {
+  int64 counts = 1;                    // linear encoder counts (resolution in models/thread_robot.toml)
+  bool valid = 2;
+}
+
+message Drive {
+  bool enabled = 1;
+  bool force_limited = 2;              // output saturated this period
+  double force_n = 3;
+}
+
+// Depth sensor sample: signed height of the needle tip above the tissue surface it sees beside the needle.
+message DepthSample {
+  bool valid = 1;
+  double gap_um = 2;                   // tip height minus seen surface height (negative: tip below the surface)
+  uint64 stamp_ns = 3;                 // hardware time the sample was taken
+  uint64 count = 4;                    // samples taken so far: a new sample when it changes
+}
+
+message ForceSample {
+  double force_mn = 1;                 // tissue force on the needle along its axis, resisting insertion positive
+  uint64 stamp_ns = 2;
+}
+
+// Camera frame: tissue tracking every frame, the surface map when it changes.
+message CameraFrame {
+  bool valid = 1;
+  uint64 stamp_ns = 2;
+  uint64 count = 3;                    // frames taken so far
+  repeated double tissue_offset_px = 4;  // lateral shift of the tracked surface features since the map image (u, v)
+  uint32 map_version = 5;              // increments when the map changes
+  SurfaceMap map = 6;                  // present in the first frame of each map version
+  repeated int32 placed = 7;           // targets with a thread seen anchored at the site
+}
+
+// Surface map in camera pixels, taken when the patch was at its mean position.
+message SurfaceMap {
+  double um_per_px = 1;                // camera scale (calibration)
+  repeated double origin_um = 2;       // base-frame x, y of pixel (0, 0)
+  repeated Target targets = 3;
+  repeated Vessel vessels = 4;
+  uint32 threads = 5;                  // threads to place in this patch
+}
+
+message Target {
+  int32 id = 1;
+  double u_px = 2;
+  double v_px = 3;
+  double depth_um = 4;                 // planned depth
+}
+
+message Vessel {
+  repeated double u_px = 1;            // centreline points
+  repeated double v_px = 2;
+  double radius_px = 3;
+}
+
+// Sim-only: ground truth each cycle. Never sent to the robot.
+message Truth {
+  uint64 sim_time_ns = 1;
+  repeated double axis_um = 2;         // axis positions
+  repeated double axis_um_s = 3;
+  repeated double surface_um = 4;      // undeformed surface displacement at the needle: x, y, z
+  repeated double tip_um = 5;          // needle tip: x, y, z
+  double dimple_um = 6;                // local tissue deflection under the needle (down positive)
+  double tip_depth_um = 7;             // tip depth in the tissue material, 0 outside
+  string contact = 8;                  // free, dimpling, penetrated
+  double needle_force_mn = 9;
+  double lateral_drag_um = 10;         // lateral tip offset from its entry point, in the tissue frame
+  bool thread_on_needle = 11;
+  repeated string active_faults = 12;
+}
+
+// Sim-only: one insertion attempt as the physics saw it, written when the needle leaves the tissue.
+message Insertion {
+  uint64 sim_time_ns = 1;
+  int32 attempt = 2;                   // 1, 2, ...
+  int32 target = 3;                    // nearest planned target at contact
+  bool punctured = 4;
+  bool released = 5;                   // a thread stayed in the tissue
+  repeated double entry_um = 6;        // puncture point in the tissue frame: x, y
+  repeated double anchor_um = 7;       // thread anchor in the tissue frame: x, y, depth
+  double contact_s = 8;
+  double puncture_s = 9;
+  double release_s = 10;
+  double out_s = 11;
+  double peak_force_mn = 12;
+  double puncture_force_mn = 13;
+  double dimple_at_puncture_um = 14;
+  double rel_speed_at_puncture_um_s = 15;  // tip speed into the tissue at puncture
+  double surface_speed_at_puncture_um_s = 16;
+  double max_lateral_drag_um = 17;
+  double max_depth_um = 18;
+}
+
+// Sim-only: a discrete event (fault start or end, contact, puncture, release, needle out, run end).
+message Event {
+  uint64 sim_time_ns = 1;
+  string kind = 2;
+  string name = 3;
+  string detail = 4;
+}
+
+// Sim-only: written once at t = 0, with the values drawn for this seed.
+message RunInfo {
+  string scenario = 1;
+  string scenario_sha256 = 2;
+  uint64 seed = 3;
+  double physics_dt_s = 4;
+  double control_period_s = 5;
+  string sim_version = 6;
+  string mujoco_version = 7;
+  map<string, double> params = 8;      // drawn tissue, motion and device values
+  repeated Target targets = 9;         // true targets in the tissue frame (u_px, v_px hold x, y in um)
+  repeated Vessel vessels = 10;        // true vessels in the tissue frame (um)
+  uint32 threads = 11;
+  string motion_source = 12;           // model or the trace file name
+}

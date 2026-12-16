@@ -1,0 +1,65 @@
+# Thread-insertion cell: hardware description shared by the sim (drive and encoder models) and the robot software.
+# Axes: X, Y, Z coarse stages, W insertion stage along the needle, P thread holder. Masses and travel: models/thread_cell.xml.
+
+[geometry]
+tip_home_um = [0.0, 0.0, 1000.0]     # needle tip in the base frame with every axis at zero; the nominal surface is z = 0
+holder_release_um = 150.0            # the holder lets go of the thread once opened past this
+
+[encoders]
+resolution_nm = [50.0, 50.0, 50.0, 10.0, 50.0]   # linear scales: 50 nm, 10 nm on the insertion stage
+
+[drives]                             # PI velocity loop to force at the 2 kHz physics rate, saturated at the rated force
+rated_force_n = [60.0, 40.0, 30.0, 3.0, 0.3]
+velocity_kp = [2700.0, 1200.0, 500.0, 30.0, 2.0]          # N per m/s: about 600-800 rad/s velocity bandwidth on each moving mass
+velocity_ki = [324000.0, 144000.0, 60000.0, 3600.0, 240.0]
+
+[limits]                             # what the controller commands, well inside the drives' capability
+max_speed_m_s = [0.01, 0.01, 0.005, 0.03, 0.02]
+max_accel_m_s2 = [0.1, 0.1, 0.05, 3.0, 1.0]
+travel_m = [[-0.019, 0.019], [-0.019, 0.019], [-0.0028, 0.019], [-0.0028, 0.0028], [0.0, 0.0004]]
+
+[controller]
+position_gain_per_s = [60.0, 60.0, 40.0, 200.0, 150.0]
+acquire_s = 6.0                      # depth samples collected before the motion model is fitted
+standoff_um = 300.0                  # tip above the predicted surface while moving and waiting for the gate
+insert_speed_um_s = 4000.0           # approach and penetration speed relative to the predicted surface
+retract_speed_um_s = 10000.0
+hold_s = 0.03                        # at depth before opening the holder
+holder_open_um = 250.0
+holder_closed_um = 20.0
+verify_timeout_s = 0.25              # the camera must see the thread anchored within this after the needle is out
+move_speed_um_s = 8000.0             # lateral moves between targets
+settle_um = 3.0                      # lateral error before waiting for the gate
+gate_window_s = [0.06, 0.30]         # predicted surface speed checked over this window ahead (contact to depth)
+gate_quantile = 0.5                  # gate open when that window is quieter than this quantile of the coming cycle
+gate_timeout_s = 3.0
+min_clearance_um = 60.0              # targets closer than this to a mapped vessel wall are not used
+puncture_drop = 0.6                  # puncture: force falls below this fraction of its peak
+min_puncture_force_mn = 0.3
+max_dimple_um = 700.0                # no puncture by this far below the predicted surface: give up the target
+force_lowpass_s = 0.004
+stiffening_prior_per_mm = 1.0        # strain stiffening assumed when inverting force to deflection (mid of the 0.5-1.5 range)
+
+[estimator]
+arm_s = 2.0                          # filter settling after the fit before the anomaly check and insertion start
+cardiac_hz = [0.75, 2.2]             # search ranges of the frequency fit
+respiratory_hz = [0.12, 0.45]
+noise_um = 1.5                       # depth sensor noise the filter assumes
+cardiac_walk_um2_s = 400.0           # random walk of the harmonic phasors: cycle-to-cycle variability
+respiratory_walk_um2_s = 100.0
+frequency_walk_rad2_s3 = 0.02
+offset_walk_um2_s = 4.0
+lateral_forgetting_s = 5.0
+
+[faults]
+depth_timeout_s = 0.012              # no new valid depth sample for this long
+max_depth_age_s = 0.025              # newest depth sample older than this
+anomaly_um = 30.0                    # innovation beyond this and anomaly_sigma times its running RMS ...
+anomaly_sigma = 6.0
+anomaly_count = 3                    # ... for this many samples in a row
+stuck_pull_mn = 2.5                  # pull on the needle while retracting beyond this
+extract_speed_um_s = 1000.0          # force-limited extraction of a stuck needle
+extract_force_mn = 5.0
+encoder_jump_um = [5.0, 5.0, 5.0, 20.0, 12.0]  # step this far off the commanded one is a glitch (nominal max 0.7, 0.7, 0.7, 13, 5)
+safe_lift_um = 1500.0                # blind retract distance when the stage position cannot be trusted
+end_hold_s = 0.2                     # Done or SafeStop held this long before the robot exits
