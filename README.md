@@ -203,7 +203,7 @@ The "field log" holds only what a robot records, `/bus/command` and `/bus/sensor
 
 ![Battery swap: arm A holds the drone, arm B swaps the battery, the drone takes off](results/swap/replay.gif)
 
-*The whole swap, seed 1 (`results/swap/replay.gif`, made by `python tools/swap.py`). The inset follows the latch button: pressed to release the depleted battery, then the tick as the charged one latches.*
+*The whole swap, seed 1 (`results/swap/replay.gif`, made by `python tools/swap.py`; a full-HD close-camera video is [`results/swap/two-arm-swap.mp4`](results/swap/two-arm-swap.mp4)). The inset follows the latch button: pressed to release the depleted battery, then the tick as the charged one latches.*
 
 ![Swap cell layout: two arms, swap station, charging rack and takeoff pad](docs/images/swap_layout.png)
 
