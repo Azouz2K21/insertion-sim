@@ -77,3 +77,12 @@ def test_high_fidelity_runs_use_their_own_tolerances(tmp_path):
     write(tmp_path / "c")
     write(tmp_path / "d", peak_push_n=push)
     assert not xplat.compare(xplat.load(tmp_path / "c"), xplat.load(tmp_path / "d"))["passed"]
+
+
+def test_a_safe_stops_back_out_distance_gets_a_relative_tolerance_at_high_fidelity(tmp_path):
+    write(tmp_path / "a", fidelity="high", final_position_error_mm=203.354)
+    write(tmp_path / "b", fidelity="high", final_position_error_mm=203.396)
+    assert xplat.compare(xplat.load(tmp_path / "a"), xplat.load(tmp_path / "b"))["passed"]
+    write(tmp_path / "c", fidelity="high", final_position_error_mm=0.30)
+    write(tmp_path / "d", fidelity="high", final_position_error_mm=0.34)
+    assert not xplat.compare(xplat.load(tmp_path / "c"), xplat.load(tmp_path / "d"))["passed"]

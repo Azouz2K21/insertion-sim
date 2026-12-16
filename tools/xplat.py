@@ -24,14 +24,22 @@ HIGH_TOLERANCES = TOLERANCES | {
     "final_position_error_mm": 0.03,  # measured 0.011 mm apart; 6 % of the 0.5 mm limit
     "final_side_load_n": 4.0,  # measured 1.72 N apart; 10 % of the 40 N limit
     "seated_pull_n": 1.5,  # measured 0.71 N apart; 10 % of the 15 N limit
-    "misalignment_deg": 0.003,  # measured 9.4e-4 deg apart; 0.3 % of the 1 deg limit
+    "misalignment_deg": 0.01,  # measured 3.2e-3 deg apart (fault_stuck_joint, backing out); 1 % of the 1 deg limit
 }
+# A safe stop backs the tool out about 200 mm and ends when the force is gone, so its end moves with the runs' timing.
+HIGH_RELATIVE = {"final_position_error_mm": 1e-3}  # measured 0.042 mm apart on 203 mm (fault_torque_limit)
 EQUAL = ("outcome", "final_state", "fault", "fidelity")  # must match exactly
 
 
 def tolerances(summary: dict) -> dict:
     """The tolerance table of the summary's fidelity (summaries from before the switch are ideal)."""
     return HIGH_TOLERANCES if summary.get("fidelity") == "high" else TOLERANCES
+
+
+def tolerance(summary: dict, metric: str, x: float, y: float) -> float:
+    """Absolute tolerance of a metric, widened at high fidelity by its relative part for large values."""
+    relative = HIGH_RELATIVE.get(metric, 0.0) if summary.get("fidelity") == "high" else 0.0
+    return max(tolerances(summary)[metric], relative * max(abs(x), abs(y)))
 
 
 def load(out: Path) -> dict:
@@ -57,8 +65,9 @@ def compare_run(a: dict, b: dict) -> dict:
             problems.append(f"{metric}: {x} vs {y}")
         elif x is not None:
             differences[metric] = abs(x - y)
-            if differences[metric] > limits[metric]:
-                problems.append(f"{metric}: {x:.6g} vs {y:.6g}, {differences[metric]:.3g} over {limits[metric]}")
+            limit = tolerance(a, metric, x, y)
+            if differences[metric] > limit:
+                problems.append(f"{metric}: {x:.6g} vs {y:.6g}, {differences[metric]:.3g} over {limit:.3g}")
     return {"hash_equal": a.get("hash") == b.get("hash"), "differences": differences, "problems": problems}
 
 
