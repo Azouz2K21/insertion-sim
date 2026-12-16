@@ -1,6 +1,7 @@
 """One command for the battery swap: build, run it twice, compare the runs, render the replay, print steps and checks.
 
-    python tools/swap.py             build if needed, run seed 1 twice into out/swap/1, render the replay, print a summary
+    python tools/swap.py             build if needed, run seed 1 twice into out/swap/1, render the replay and the
+                                     close-camera video (tools/swap_video.py), print a summary
     python tools/swap.py --offline   show the precomputed run in results/swap/ without building or running anything
     python tools/swap.py --mock      the same on the dashboard's mock cell (tools/live_mock.py), no build
 
@@ -24,7 +25,7 @@ import live
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results" / "swap"
 MOCK = Path(__file__).resolve().with_name("live_mock.py")
-SAVED = ("result.json", "summary.json", "replay.gif", "replay.mp4")  # a few MB: the log stays in out/
+SAVED = ("result.json", "summary.json", "replay.gif", "replay.mp4", "two-arm-swap.mp4")  # MBs: the log stays in out/
 
 
 def build() -> None:
@@ -161,7 +162,8 @@ def main(argv=None) -> int:
     parser.add_argument("--seed", type=int, default=1, help="run seed")
     parser.add_argument("--out", type=Path, default=ROOT / "out" / "swap", help="output folder")
     parser.add_argument("--no-build", action="store_true", help="use target/release/swap as built")
-    parser.add_argument("--no-render", action="store_true", help="skip the replay")
+    parser.add_argument("--no-render", action="store_true", help="skip the replay and the video")
+    parser.add_argument("--no-video", action="store_true", help="skip the close-camera video (two-arm-swap.mp4)")
     parser.add_argument("--no-open", action="store_true", help="do not open the replay")
     parser.add_argument("--save", action="store_true", help="copy the run into results/swap/ for --offline")
     args = parser.parse_args(argv)
@@ -184,9 +186,15 @@ def main(argv=None) -> int:
         import swap_replay  # needs MuJoCo and imageio (tools/requirements-viz.txt)
 
         gif = swap_replay.render(folder / "run.jsonl")
+        if not args.no_video:
+            import swap_video
+
+            swap_video.render(folder / "run.jsonl", folder / "two-arm-swap.mp4")
     print(table(res))
     if gif is not None:
         print(f"\nReplay: {gif} ({gif.stat().st_size / 1e6:.1f} MB), {gif.with_suffix('.mp4')}")
+        if (folder / "two-arm-swap.mp4").exists():
+            print(f"Video: {folder / 'two-arm-swap.mp4'}")
         if not args.no_open:
             webbrowser.open(gif.as_uri())
     if args.save:

@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "swap" / "two-arm-swap.mp4"
 W, H = 1920, 1080
 FPS, FAST = 30, 3.0  # frames per second; sim seconds per video second outside the slow windows
-CRF = 24  # x264 quality: lower is sharper and bigger
+CRF = 27  # x264 quality: lower is sharper and bigger
 STEP_TEXT = {
     "pick_drone": "Arm A picks up the drone",
     "carry_to_swap": "Arm A carries it to the swap station",
@@ -87,10 +87,10 @@ class Overlay:
         def text(x, y, value, size, colour, bold=False):
             d.text((round(x * k), round(y * k)), value, font=self.f(size, bold), fill=colour)
 
-        title = STEP_TEXT.get(s["step"], s["step"])
+        title = STEP_TEXT.get(s.get("step"), str(s.get("step", "")).replace("_", " "))
         bw = max(560, int(d.textlength(title, font=self.f(28, True)) / k) + 40)
         box(20, 20, 20 + bw, 112, (12, 16, 22, 200))
-        text(36, 28, f"Step {s['step_index'] + 1}/{self.n}", 20, (170, 180, 190))
+        text(36, 28, f"Step {min(s.get('step_index', 0) + 1, self.n)}/{self.n}", 20, (170, 180, 190))
         text(36, 54, title, 28, (255, 255, 255), True)
         text(bw - 70, 28, f"{s['t']:6.1f} s", 20, (170, 180, 190))
         right = w / k
@@ -98,7 +98,7 @@ class Overlay:
         text(right - 284, 28, "Battery charge", 18, (170, 180, 190))
         for i, (name, colour) in enumerate(BATTERIES):
             y = 60 + i * 42
-            soc = s["soc"][name]
+            soc = s.get("soc", {}).get(name, 0.0)
             text(right - 284, y, f"battery {i + 1}", 18, (230, 230, 230))
             text(right - 90, y, f"{soc:4.0f} %", 18, (230, 230, 230), True)
             d.rounded_rectangle(tuple(round(v * k) for v in (right - 284, y + 26, right - 36, y + 32)), round(3 * k),
@@ -106,9 +106,9 @@ class Overlay:
             d.rounded_rectangle(tuple(round(v * k) for v in (right - 284, y + 26, right - 284 + 248 * soc / 100, y + 32)),
                                 round(3 * k), fill=colour)
         bottom = h / k
-        latch = "locked" if s["latched"] else "open"
+        latch = "locked" if s.get("latched") else "open"
         box(20, bottom - 70, 480, bottom - 20, (12, 16, 22, 200))
-        text(36, bottom - 62, f"Latch button {max(s['button_travel_mm'], 0):4.2f} mm   latch {latch}", 22,
+        text(36, bottom - 62, f"Latch button {max(s.get('button_travel_mm', 0.0), 0):4.2f} mm   latch {latch}", 22,
              (255, 255, 255))
         if note:
             tw = d.textlength(note, font=self.f(30, True)) / k
@@ -133,14 +133,14 @@ def render(log: Path, out: Path = OUT, stills=None, width: int = W, height: int 
     written = []
     writer = None if plan is not None else imageio.get_writer(
         out, fps=FPS, codec="libx264", quality=None, macro_block_size=8,
-        ffmpeg_params=["-crf", str(CRF), "-preset", "slow", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+        ffmpeg_params=["-crf", str(CRF), "-preset", "slow", "-movflags", "+faststart"])
     cam = mujoco.MjvCamera()
     cur = np.array([*WIDE[0], *WIDE[1:]], float)
     t, first, end = 0.0, True, states[-1]["t"]
     with look.renderer(model, height, width) as r:
         while t <= end:
             s = states[min(int(np.searchsorted(times, t)), len(states) - 1)]
-            target = CAM[s["step"]]
+            target = CAM.get(s.get("step"), WIDE)
             goal = np.array([*target[0], *target[1:]], float)
             dt = (1.0 if any(a <= t <= b for a, b in slow) else FAST) / FPS
             cur = goal if first else cur + (goal - cur) * min(1.0, dt / 1.8)
