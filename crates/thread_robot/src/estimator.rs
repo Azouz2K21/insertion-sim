@@ -25,6 +25,8 @@ const PAIRS: [(usize, f64, bool); 5] = [
 ];
 /// Age of the model the consistency check compares each sample with, s.
 const CHECK_AGE_S: f64 = 0.25;
+/// In contact the dimple correction is uncertain by this fraction of itself.
+const CONTACT_BIAS_REL: f64 = 0.25;
 const SNAPSHOT_S: f64 = 0.05;
 
 /// The model at one time: offset, frequencies (rad/s) and rotating phasors.
@@ -260,6 +262,7 @@ pub struct Estimator {
     p: M,
     snapshots: VecDeque<Harmonic>,
     deviation_ms: f64,
+    armed_at: f64,
     over: u32,
     /// Last innovation (sample minus prior), um.
     pub innovation: f64,
@@ -280,6 +283,7 @@ impl Estimator {
             p: M::zeros(),
             snapshots: VecDeque::new(),
             deviation_ms: 0.0,
+            armed_at: f64::INFINITY,
             over: 0,
             innovation: 0.0,
             deviation: 0.0,
@@ -321,10 +325,16 @@ impl Estimator {
         self.p = M::from_diagonal(&p0);
         self.snapshots.push_back(model.clone());
         self.model = Some(model);
+        self.armed_at = self.acquisition.last().map_or(0.0, |s| s.0) + self.cfg.arm_s;
         for (t, xy) in std::mem::take(&mut self.camera_backlog) {
             self.camera(t, xy);
         }
         true
+    }
+
+    /// The filter has settled and the anomaly check is on.
+    pub fn armed(&self, t: f64) -> bool {
+        t >= self.armed_at
     }
 
     pub fn ready(&self) -> bool {
@@ -384,19 +394,21 @@ impl Estimator {
         let corrected = y + contact_bias.unwrap_or(0.0);
         let prior = self.eval(t).value;
         self.innovation = corrected - prior;
-        if contact_bias.is_none() {
+        {
+            let r = self.cfg.noise_um.powi(2)
+                + (CONTACT_BIAS_REL * contact_bias.unwrap_or(0.0)).powi(2);
             let mut h = V::zeros();
             h[OFF] = 1.0;
             for &(i, _, _) in &PAIRS {
                 h[i] = 1.0;
             }
             let ph = self.p * h;
-            let s = h.dot(&ph) + self.cfg.noise_um.powi(2);
+            let s = h.dot(&ph) + r;
             let k = ph / s;
             let m = self.model.as_mut().expect("model");
             m.x += k * self.innovation;
             let ikh = M::identity() - k * h.transpose();
-            self.p = ikh * self.p * ikh.transpose() + k * k.transpose() * self.cfg.noise_um.powi(2);
+            self.p = ikh * self.p * ikh.transpose() + k * k.transpose() * r;
         }
         let m = self.model.as_ref().expect("model").clone();
         if self.snapshots.back().is_none_or(|s| t - s.t >= SNAPSHOT_S) {
@@ -411,6 +423,11 @@ impl Estimator {
         }
         let uncertainty = 0.3 * contact_bias.unwrap_or(0.0).abs();
         self.deviation = corrected - old.eval(t).value;
+        let a = 1.0 - (-0.004f64 / 3.0).exp();
+        if !self.armed(t) {
+            self.deviation_ms += a * (self.deviation.powi(2) - self.deviation_ms);
+            return false;
+        }
         let limit = cfg
             .anomaly_um
             .max(cfg.anomaly_sigma * self.deviation_ms.sqrt())
@@ -420,7 +437,6 @@ impl Estimator {
         } else {
             self.over = 0;
             if contact_bias.is_none() {
-                let a = 1.0 - (-0.004f64 / 3.0).exp();
                 self.deviation_ms += a * (self.deviation.powi(2) - self.deviation_ms);
             }
         }

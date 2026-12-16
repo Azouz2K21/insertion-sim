@@ -145,6 +145,8 @@ pub struct Controller {
     dimple: Vec<[f64; 3]>,
     w_fit: [f64; 2],
     k: f64,
+    /// Tissue damping from the dimple fit, mN s/mm.
+    c_visc: f64,
     beta: f64,
     w: f64,
     xi_est: f64,
@@ -164,6 +166,12 @@ const W_PRIOR: f64 = 0.4;
 const K_PRIOR: f64 = 10.0;
 /// References are evaluated this far ahead: one command period plus the drive velocity loop lag, s.
 const LEAD_S: f64 = 0.0035;
+/// Feedback speed is capped at sqrt(BRAKE a e) so each axis can stop within its error at its acceleration limit.
+const BRAKE: f64 = 1.5;
+/// Lateral speed below which a move has settled, um/s (the tissue's own lateral motion is a few hundred).
+const SETTLED_UM_S: f64 = 1000.0;
+/// Tissue relaxation time assumed before the first fit, s.
+const TAU_PRIOR_S: f64 = 0.01;
 /// Force above which the needle is taken to touch the tissue, mN.
 const CONTACT_MN: f64 = 0.1;
 
@@ -205,6 +213,7 @@ impl Controller {
             dimple: Vec::new(),
             w_fit: [0.0; 2],
             k: K_PRIOR,
+            c_visc: K_PRIOR * TAU_PRIOR_S,
             beta: cfg.controller.stiffening_prior_per_mm,
             w: W_PRIOR,
             xi_est: 0.0,
@@ -317,6 +326,13 @@ impl Controller {
             State::SafeRetract | State::SafeStop => self.force.abs() > CONTACT_MN,
             _ => false,
         }
+    }
+
+    /// Kelvin-Voigt deflection observer: u relaxes toward the static deflection for the measured force.
+    fn observe_deflection(&mut self, force_mn: f64) {
+        let target = self.deflection(force_mn);
+        let tau = self.c_visc / self.k;
+        self.u_est = target + (self.u_est - target) * (-self.period / tau).exp();
     }
 
     /// Tissue deflection for a measured force, um (inverse of k u (1 + beta u), u in mm).
@@ -549,14 +565,20 @@ impl Controller {
                     State::Move => {
                         let err = (xy[0] - self.tip_xy()[0]).hypot(xy[1] - self.tip_xy()[1]);
                         let at_goal = self.current.is_some_and(|cur| cur.xy == self.goal);
-                        if at_goal && err < c.settle_um && (self.pos[Z] - self.z_ref).abs() < 5.0 {
+                        let still = self.vel[X].hypot(self.vel[Y]) * 1e6 < SETTLED_UM_S;
+                        if at_goal
+                            && still
+                            && err < c.settle_um
+                            && (self.pos[Z] - self.z_ref).abs() < 5.0
+                        {
                             self.enter(State::Track, t);
                         }
                     }
                     State::Track => {
-                        let open = self.mode == Mode::None
-                            || self.gate(t)
-                            || t - self.entered > c.gate_timeout_s;
+                        let open = self.est.armed(t)
+                            && (self.mode == Mode::None
+                                || self.gate(t)
+                                || t - self.entered > c.gate_timeout_s);
                         self.gate_open = open;
                         if open {
                             self.start_insert(t);
@@ -585,7 +607,7 @@ impl Controller {
                         c.holder_closed_um,
                     )
                 } else {
-                    self.u_est = self.deflection(self.force);
+                    self.observe_deflection(raw.force_mn);
                     self.xi_est = s - self.u_est - self.tip_z();
                     self.xi_ref = (self.xi_ref + c.insert_speed_um_s * self.period)
                         .max(self.xi_est)
@@ -605,7 +627,7 @@ impl Controller {
             State::Release => {
                 let (xy, xv) = track_xy(self.goal);
                 let target = self.current.map_or(500.0, |cur| cur.depth);
-                self.u_est = self.deflection(self.force);
+                self.observe_deflection(raw.force_mn);
                 self.xi_est = s - self.u_est - self.tip_z();
                 let holder = if t - self.entered >= c.hold_s {
                     c.holder_open_um
@@ -620,7 +642,7 @@ impl Controller {
             }
             State::Retract => {
                 let (xy, xv) = track_xy(self.goal);
-                self.u_est = self.deflection(self.force);
+                self.observe_deflection(raw.force_mn);
                 self.gap_ref += c.retract_speed_um_s * self.period;
                 if self.gap_ref < 0.0 && self.force < -self.cfg.faults.stuck_pull_mn {
                     self.fail(t, "needle_stuck");
@@ -638,7 +660,7 @@ impl Controller {
                 }
                 (xy, xv, s + self.gap_ref, sv + c.retract_speed_um_s, holder)
             }
-            State::SafeRetract => self.safe_retract(t, s, sv),
+            State::SafeRetract => self.safe_retract(t, s, sv, raw.force_mn),
             State::Done | State::SafeStop => {
                 let xy = [
                     self.cfg.geometry.tip_home_um[0] + self.hold[X],
@@ -700,6 +722,7 @@ impl Controller {
             && self.force < c.puncture_drop * self.peak_force
         {
             self.punctured = true;
+            self.u_est = self.dimple.last().map_or(0.0, |r| r[0]);
             self.fit_stiffness();
             if self.w_fit[1] > 0.0 {
                 self.w = (self.w_fit[0] / self.w_fit[1]).clamp(0.0, 1.0);
@@ -735,6 +758,7 @@ impl Controller {
             let x = chol.solve(&atb);
             if x[0] > 1.0 && x[0] < 100.0 {
                 self.k = x[0];
+                self.c_visc = x[1].clamp(0.002 * x[0], 0.1 * x[0]);
             }
         }
     }
@@ -756,8 +780,14 @@ impl Controller {
         self.placed.contains(&id)
     }
 
-    fn safe_retract(&mut self, t: f64, s: f64, sv: f64) -> ([f64; 2], [f64; 2], f64, f64, f64) {
-        self.u_est = self.deflection(self.force);
+    fn safe_retract(
+        &mut self,
+        t: f64,
+        s: f64,
+        sv: f64,
+        force_mn: f64,
+    ) -> ([f64; 2], [f64; 2], f64, f64, f64) {
+        self.observe_deflection(force_mn);
         let xy = [
             self.cfg.geometry.tip_home_um[0] + self.hold[X],
             self.cfg.geometry.tip_home_um[1] + self.hold[Y],
@@ -863,10 +893,9 @@ impl Controller {
                 }
             } else {
                 let coupled = if a == W { -v[Z] * 1e6 } else { 0.0 };
-                (ff[a]
-                    + coupled
-                    + gain[a] * (refs_um[a] - self.pos[a] - self.vel[a] * 1e6 * LEAD_S))
-                    * 1e-6
+                let e = refs_um[a] - self.pos[a] - self.vel[a] * 1e6 * LEAD_S;
+                let brake = (BRAKE * l.max_accel_m_s2[a] * 1e6 * e.abs()).sqrt();
+                (ff[a] + coupled + (gain[a] * e).max(-brake).min(brake)) * 1e-6
             };
             if !want.is_finite() {
                 want = 0.0;

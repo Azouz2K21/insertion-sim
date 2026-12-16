@@ -41,6 +41,7 @@ force_lowpass_s = 0.004
 stiffening_prior_per_mm = 1.0        # strain stiffening assumed when inverting force to deflection (mid of the 0.5-1.5 range)
 
 [estimator]
+arm_s = 2.0                          # filter settling after the fit before the anomaly check and insertion start
 cardiac_hz = [0.75, 2.2]             # search ranges of the frequency fit
 respiratory_hz = [0.12, 0.45]
 noise_um = 1.5                       # depth sensor noise the filter assumes

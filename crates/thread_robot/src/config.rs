@@ -71,6 +71,7 @@ pub struct EstimatorConfig {
     pub frequency_walk_rad2_s3: f64,
     pub offset_walk_um2_s: f64,
     pub lateral_forgetting_s: f64,
+    pub arm_s: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
