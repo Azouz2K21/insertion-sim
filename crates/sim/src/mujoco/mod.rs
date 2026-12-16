@@ -22,6 +22,7 @@ pub enum Obj {
     Site,
     Sensor,
     Key,
+    Equality,
 }
 
 impl Obj {
@@ -33,9 +34,13 @@ impl Obj {
             Obj::Site => ffi::mjtObj_mjOBJ_SITE,
             Obj::Sensor => ffi::mjtObj_mjOBJ_SENSOR,
             Obj::Key => ffi::mjtObj_mjOBJ_KEY,
+            Obj::Equality => ffi::mjtObj_mjOBJ_EQUALITY,
         }
     }
 }
+
+/// Numbers per equality in `eq_data` (mjNEQDATA of MuJoCo 4.1).
+pub const EQ_DATA: usize = 12;
 
 /// Version string of the linked MuJoCo library.
 pub fn version() -> String {
@@ -148,6 +153,25 @@ impl Model {
         unsafe { std::slice::from_raw_parts_mut(m.dof_damping, m.nv as usize) }
     }
 
+    /// Number of equality constraints.
+    pub fn neq(&self) -> usize {
+        self.raw().neq as usize
+    }
+
+    /// Numeric data of each equality (EQ_DATA per equality); a weld holds anchor (3), relative pose (3 + 4), torque scale.
+    pub fn eq_data_mut(&mut self) -> &mut [f64] {
+        let m = self.raw_mut();
+        // SAFETY: MuJoCo allocates EQ_DATA * neq entries; `&mut self` makes the access exclusive.
+        unsafe { std::slice::from_raw_parts_mut(m.eq_data, EQ_DATA * m.neq as usize) }
+    }
+
+    /// Mass of each body, kg.
+    pub fn body_mass(&self) -> &[f64] {
+        let m = self.raw();
+        // SAFETY: MuJoCo allocates nbody entries.
+        unsafe { std::slice::from_raw_parts(m.body_mass, m.nbody as usize) }
+    }
+
     /// Position address of a joint in qpos.
     pub fn joint_qpos_adr(&self, joint: usize) -> usize {
         let m = self.raw();
@@ -207,6 +231,7 @@ struct Sizes {
     nmocap: usize,
     nsensordata: usize,
     nkey: usize,
+    neq: usize,
 }
 
 impl Data {
@@ -223,6 +248,7 @@ impl Data {
             nmocap: m.nmocap as usize,
             nsensordata: m.nsensordata as usize,
             nkey: m.nkey as usize,
+            neq: m.neq as usize,
         };
         Data {
             ptr: NonNull::new(raw).expect("mj_makeData out of memory"),
@@ -325,6 +351,24 @@ impl Data {
         self.slice(self.raw().xpos, 3 * self.sizes.nbody)
     }
 
+    /// Body orientations as row-major rotation matrices (9 per body).
+    pub fn xmat(&self) -> &[f64] {
+        self.slice(self.raw().xmat, 9 * self.sizes.nbody)
+    }
+
+    /// Whether each equality constraint is on.
+    pub fn eq_active(&self) -> &[bool] {
+        // SAFETY: MuJoCo allocates neq flags of 0 or 1.
+        unsafe { std::slice::from_raw_parts(self.raw().eq_active, self.sizes.neq) }
+    }
+
+    /// Whether each equality constraint is on, writable.
+    pub fn eq_active_mut(&mut self) -> &mut [bool] {
+        let (p, n) = (self.raw().eq_active, self.sizes.neq);
+        // SAFETY: MuJoCo allocates neq flags of 0 or 1; `&mut self` makes the access exclusive.
+        unsafe { std::slice::from_raw_parts_mut(p, n) }
+    }
+
     /// Site positions in the world frame (3 per site).
     pub fn site_xpos(&self) -> &[f64] {
         self.slice(self.raw().site_xpos, 3 * self.sizes.nsite)
@@ -362,6 +406,13 @@ impl Data {
         assert!(i < self.ncon());
         // SAFETY: MuJoCo holds ncon contacts in this array.
         unsafe { (*self.raw().contact.add(i)).geom }
+    }
+
+    /// Signed distance of contact `i`, m: negative when the geoms overlap.
+    pub fn contact_dist(&self, i: usize) -> f64 {
+        assert!(i < self.ncon());
+        // SAFETY: MuJoCo holds ncon contacts in this array.
+        unsafe { (*self.raw().contact.add(i)).dist }
     }
 
     /// Force of contact `i` on geom 1 from geom 0, in the world frame.
@@ -456,6 +507,70 @@ mod tests {
         assert!(
             (felt[0].abs() - 30.0).abs() < 1e-6 && felt[1].abs() < 1e-6 && felt[2].abs() < 1e-6,
             "{felt:?}"
+        );
+    }
+
+    fn load(xml: &str) -> Model {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.xml");
+        std::fs::write(&path, xml).unwrap();
+        Model::from_xml(&path).unwrap()
+    }
+
+    #[test]
+    fn weld_data_and_switch() {
+        let mut m = load(
+            r#"<mujoco><worldbody><body name="a"><freejoint/><geom size="0.1"/></body>
+            <body name="b" pos="0.5 0.2 0"><freejoint/><geom size="0.1"/></body></worldbody>
+            <equality><weld name="w" body1="a" body2="b" active="false"/></equality></mujoco>"#,
+        );
+        assert_eq!(m.neq(), 1);
+        assert_eq!(m.id(Obj::Equality, "w"), Some(0));
+        // Relative pose of b in a at the reference pose, then the torque scale.
+        assert_eq!(
+            &m.eq_data_mut()[3..11],
+            &[0.5, 0.2, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        );
+        let mut d = Data::new(&m);
+        assert_eq!(d.eq_active_mut(), &[false]);
+        d.eq_active_mut()[0] = true;
+        assert_eq!(d.eq_active(), &[true]);
+        for _ in 0..1000 {
+            d.step(&m);
+        }
+        // Welded, the pair falls together.
+        let x = d.xpos();
+        assert!((x[5] - x[8]).abs() < 1e-3 && x[5] < -0.5, "{x:?}");
+    }
+
+    #[test]
+    fn body_orientation_and_mass() {
+        let m = load(
+            r#"<mujoco><worldbody><body name="a" euler="0 0 90"><geom size="0.1" mass="2"/></body></worldbody></mujoco>"#,
+        );
+        let mut d = Data::new(&m);
+        d.forward(&m);
+        let r = &d.xmat()[9..18];
+        let want = [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        assert!(
+            r.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9),
+            "{r:?}"
+        );
+        assert_eq!(m.body_mass()[1], 2.0);
+    }
+
+    #[test]
+    fn contact_distance_is_negative_when_overlapping() {
+        let m = load(
+            r#"<mujoco><worldbody><geom size="0.1"/><body pos="0 0 0.15"><freejoint/><geom size="0.1"/></body></worldbody></mujoco>"#,
+        );
+        let mut d = Data::new(&m);
+        d.forward(&m);
+        assert_eq!(d.ncon(), 1);
+        assert!(
+            (d.contact_dist(0) + 0.05).abs() < 1e-9,
+            "{}",
+            d.contact_dist(0)
         );
     }
 
