@@ -102,9 +102,9 @@ Nominal insertion, 200 seeds. The seeds randomise rail friction, socket offset (
 | Tracking error, max (mm) | 0.54 | 0.78 | 0.87 | 2.0 |
 | Pull on the seated plug (N) | 4.1 | 7.9 | 9.9 | 15 |
 
-![Stuck joint: detected, backed out, held still](docs/images/stuck-joint.png)
+![Stuck joint: detected, backed out, held still](results/fault_stuck_joint/1/replay.gif)
 
-*A stuck elbow joint at 3.0 s: the robot names the fault, enters SafeStop, backs out until the force is gone and holds still. Last frame of `results/fault_stuck_joint/1/replay.gif`.*
+*A stuck elbow joint at 3.0 s: the robot names the fault, enters SafeStop, backs out until the force is gone and holds still (`results/fault_stuck_joint/1/replay.gif`, made by `python tools/make_results.py`).*
 
 Fault detection, from fault start to the first SafeStop command. 0 ms means caught in the same 2 ms cycle.
 
