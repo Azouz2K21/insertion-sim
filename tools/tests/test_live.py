@@ -311,3 +311,11 @@ def test_viewer_logs_a_qpos_that_does_not_fit_the_model(mock_viewer):
         wait_for(lambda: mock_viewer.error)
     assert "qpos has 5 values" in mock_viewer.error
     assert sum("qpos has 5 values" in line for line in mock_viewer.relay.events) == 1
+
+
+def test_the_swap_cell_presets_find_their_targets():
+    mujoco = pytest.importorskip("mujoco")
+    model = mujoco.MjModel.from_xml_path(str(live.ROOT / "models" / "swap_cell.xml"))
+    looks = live.targets(model, "models/swap_cell.xml")
+    assert set(looks) == {c[0] for c in live.CAMERAS}
+    assert all(found is not None for found, *_ in looks.values())

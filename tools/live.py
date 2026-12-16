@@ -39,6 +39,16 @@ CAMERAS = [
     ("rack", "Charging rack", ("rack_view", "slot_1", "rack"), (0.0, 0.0, 0.0), 1.25, 135.0, -48.0),
     ("pad", "Landing pad", ("pad",), (0.0, 0.0, 0.55), 2.3, 25.0, -10.0),
 ]
+# presets tuned for a model: key -> (names, offset, distance, azimuth, elevation)
+CAMERA_TUNING = {
+    "models/swap_cell.xml": {
+        "cell": (("swap_drone",), (-0.05, 0.0, -0.35), 3.0, 105.0, -30.0),
+        "swap": (("swap_drone",), (0.0, 0.0, 0.0), 1.3, -75.0, -22.0),
+        "button": (("bay_seat",), (0.06, 0.0, 0.02), 0.3, 45.0, -28.0),
+        "rack": (("slot_1",), (0.0, -0.08, 0.0), 0.7, 135.0, -40.0),
+        "pad": (("pad_drone",), (0.0, 0.0, 0.25), 1.5, -70.0, -15.0),
+    },
+}
 
 
 def sse(kind: str, data: str) -> bytes:
@@ -78,6 +88,15 @@ def check_command(cmd) -> None:
         raise ValueError('fault takes a name and on, e.g. {"fault": "button_jam", "on": true}')
     if "speed" in cmd and not isinstance(cmd["speed"], (int, float)):
         raise ValueError("speed takes a number")
+
+
+# latch button thresholds of cells whose hello does not carry them (crates/swap/src/latch.rs)
+KNOWN_THRESHOLDS = {"models/swap_cell.xml": {"button_release_mm": 3.0, "button_latch_mm": 0.5}}
+
+
+def thresholds(hello: dict) -> dict:
+    """The latch button's release and latch travel (mm): the hello's own, else the known ones of its model."""
+    return hello.get("thresholds") or KNOWN_THRESHOLDS.get(hello.get("model"), {})
 
 
 def read_log(path: Path):
@@ -153,6 +172,9 @@ class Relay:
         kind = msg.get("type") if isinstance(msg, dict) else None
         with self.lock:
             if kind == "hello":
+                if "thresholds" not in msg and thresholds(msg):
+                    msg["thresholds"] = thresholds(msg)
+                    line = json.dumps(msg)
                 self.hello, self.state = msg, None
                 self.states.clear()
             elif kind == "state":
@@ -256,8 +278,7 @@ def aim(camera, model, data, targets: dict, preset: str, adjust=(0.0, 0.0, 1.0))
     """Points a free camera as a preset says, at its target's current position, turned and zoomed by adjust."""
     import mujoco
 
-    key, _, names, offset, distance, azimuth, elevation = next(c for c in CAMERAS if c[0] == preset)
-    found = targets.get(key)
+    found, offset, distance, azimuth, elevation = targets[preset]
     if found is None:
         camera.lookat[:] = model.stat.center + offset
     else:
@@ -268,9 +289,14 @@ def aim(camera, model, data, targets: dict, preset: str, adjust=(0.0, 0.0, 1.0))
     camera.elevation = max(-89.0, min(89.0, elevation + adjust[1]))
 
 
-def targets(model) -> dict:
-    """Preset key -> what it looks at in this model (None: the model's centre)."""
-    return {c[0]: find(model, c[2]) for c in CAMERAS}
+def targets(model, name: str = "") -> dict:
+    """Preset key -> (what it looks at in this model or None for its centre, offset, distance, azimuth, elevation);
+    name is the model's path as the hello gives it, for its tuned presets."""
+    out = {}
+    for key, _, *preset in CAMERAS:
+        names, offset, *view = CAMERA_TUNING.get(name, {}).get(key, preset)
+        out[key] = (find(model, names), tuple(offset), *view)
+    return out
 
 
 class Viewer:
@@ -335,7 +361,7 @@ class Viewer:
                         renderer.close()
                     model, data = load_model(ROOT / hello["model"], self.width, self.height)
                     renderer = mujoco.Renderer(model, self.height, self.width)
-                    looks = targets(model)
+                    looks = targets(model, hello["model"])
                     loaded, self.error = hello.get("model"), None
                 except Exception as e:  # noqa: BLE001 - a broken view must not stop the dashboard
                     renderer = None
