@@ -49,6 +49,27 @@ def test_added_geoms_never_collide_and_the_old_ones_keep_their_contacts():
     assert model.ngeom > plain.ngeom and colliding(model) == colliding(plain)
 
 
+def test_the_hazard_tape_runs_round_the_stations_not_under_them():
+    model, data = look.load(SWAP, 640, 480)
+    tape = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_MATERIAL, "look_hazard")
+    stands = [i for i in range(model.ngeom) if model.geom_bodyid[i] == 0 and model.geom_contype[i]
+              and model.geom_type[i] != mujoco.mjtGeom.mjGEOM_PLANE]
+    strips = [i for i in range(model.ngeom) if model.geom_matid[i] == tape]
+    assert len(strips) == 4 and len(stands) >= 5
+
+    def footprint(i):
+        centre, half = model.geom_aabb[i][:3], model.geom_aabb[i][3:]
+        corners = centre + np.array([[sx, sy, 0.0] for sx in (-1, 1) for sy in (-1, 1)]) * half
+        xy = (data.geom_xmat[i].reshape(3, 3) @ corners.T).T[:, :2] + data.geom_xpos[i][:2]
+        return xy.min(axis=0), xy.max(axis=0)
+
+    for t in strips:
+        lo, hi = footprint(t)
+        for g in stands:
+            glo, ghi = footprint(g)
+            assert (hi < glo).any() or (ghi < lo).any(), model.geom(g).name
+
+
 def test_propellers_spin_in_the_render_model_only():
     model, data = look.load(SWAP, 640, 480)
     blade = model.geom("look_rotor0_blade0").id

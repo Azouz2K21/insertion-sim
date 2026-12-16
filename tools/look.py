@@ -1,4 +1,4 @@
-"""Render-only look of a cell: lights with soft shadows, a polished concrete floor with safety markings, a fence,
+"""Render-only look of a cell: lights with a clean key shadow, a polished concrete floor with safety markings, a fence,
 materials and two-blade propellers. Physics never sees it: it changes a copy of the model used for drawing only.
 
     model, data = look.load(path, 1920, 1080)                 the full look, for videos and stills
@@ -15,11 +15,12 @@ from pathlib import Path
 
 import numpy as np
 
-# shadow map size, MSAA samples and shadow-casting key lights: full (video, stills), replay (GIF), live (stream)
-PRESETS = {"full": (8192, 8, 5), "replay": (8192, 8, 1), "live": (2048, 4, 1)}
+# shadow map size and MSAA samples: full for the video, stills and replay, live for the dashboard's stream
+PRESETS = {"full": (8192, 8), "live": (2048, 4)}
 SKY_TOP, SKY_HORIZON = (0.80, 0.83, 0.87), (0.93, 0.94, 0.95)
 FENCE = (-1.9, 3.8, -3.4, 3.2)  # x0, x1, y0, y1 of the safety fence (m)
-ZONE = (-0.55, 2.4, -1.25, 1.25)  # hazard tape around the arms' reach on the floor (m)
+ZONE = (-0.75, 2.6, -1.35, 1.45)  # hazard tape round the stations, clear of every stand (m)
+WALKWAY = 1.2  # width of the marked walkway outside the fence on its back and left sides (m)
 HALL = (0.95, 0.0, 9.0, 8.0)  # centre x, y and half sizes of the hall round the cell (m)
 PROP_BLADE = (0.046, 0.0085, 0.0014)  # half sizes of one blade (m)
 PROP_PITCH = 0.22  # blade pitch (rad)
@@ -102,7 +103,7 @@ def contact(n: int = 128, soft: float = 0.45) -> np.ndarray:
     y, x = (np.mgrid[0:n, 0:n] + 0.5) / n * 2 - 1
     r = np.clip((1 - (np.abs(x) ** 3 + np.abs(y) ** 3) ** (1 / 3)) / soft, 0, 1)
     out = np.zeros((n, n, 4), np.uint8)
-    out[..., 3] = (255 * 0.36 * r ** 1.5).astype(np.uint8)
+    out[..., 3] = (255 * 0.28 * r ** 1.5).astype(np.uint8)
     return out
 
 
@@ -153,6 +154,29 @@ def label(colour, title: str, w: int = 512, h: int = 128) -> np.ndarray:
         bar = int(rng.integers(1, 5))
         d.rectangle((x, 70, x + bar - 1, 112), fill=(25, 25, 25))
         x += bar + int(rng.integers(1, 4))
+    return np.asarray(img)
+
+
+def top_label(colour, number: int, w: int = 320, h: int = 192) -> np.ndarray:
+    """The battery's top label: a colour band with its number, the rating and an arrow to the latch button."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (w, h), (236, 237, 234))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, 118, h), fill=tuple(int(255 * c) for c in colour))
+    try:
+        import matplotlib
+
+        fonts = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
+        big = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 120)
+        small = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 30)
+    except (ImportError, OSError):
+        big = small = ImageFont.load_default()
+    d.text((59, h / 2), str(number), font=big, fill=(255, 255, 255), anchor="mm")
+    d.text((140, 34), "22.2 V", font=small, fill=(30, 32, 36))
+    d.text((140, 76), "8.0 Ah", font=small, fill=(30, 32, 36))
+    d.polygon([(250, 128), (300, 150), (250, 172)], fill=(30, 32, 36))
+    d.rectangle((140, 142, 252, 158), fill=(30, 32, 36))
     return np.asarray(img)
 
 
@@ -243,6 +267,9 @@ def _materials(s: _Spec) -> dict:
         "glow_blue": s.material("look_glow_blue", (0.25, 0.55, 1.0, 1), emission=0.6, specular=0.5, shininess=0.8),
         "glow_green": s.material("look_glow_green", (0.2, 0.95, 0.35, 1), emission=0.8),
         "glow_red": s.material("look_glow_red", (1.0, 0.18, 0.12, 1), emission=0.8),
+        "shell": s.material("look_shell", (0.72, 0.74, 0.77, 1), "look_powder", (30, 30), specular=0.4,
+                            shininess=0.5),
+        "button": s.material("look_button", (1.0, 0.78, 0.05, 1), emission=0.3, specular=0.6, shininess=0.7),
         "contact": s.material("look_contact", (1, 1, 1, 0.99), "look_contact", (1, 1), uniform=False, specular=0.0,
                               shininess=0.0),
         "dado": s.material("look_dado", (0.40, 0.44, 0.47, 1), "look_powder", (1, 1), specular=0.15, shininess=0.2,
@@ -256,18 +283,16 @@ def _materials(s: _Spec) -> dict:
     }
 
 
-def _lights(spec, mj, soft: int) -> None:
-    """A key light split into `soft` shadow casters a little apart (a soft-edged shadow); a top light, a fill and a
-    cool rim light without shadows (a top light's shadow map streaks upright tubes); almost no headlight."""
+def _lights(spec, mj) -> None:
+    """One shadow-casting key light; a top light, a fill and a cool rim light without shadows (a top light's shadow
+    map streaks upright tubes, and several shadow casters leave ghost copies); almost no headlight."""
     for light in list(spec.lights):
         spec.delete(light)
     spot, sun = mj.mjtLightType.mjLIGHT_SPOT, mj.mjtLightType.mjLIGHT_DIRECTIONAL
     target = np.array([0.9, 0.0, 0.6])
     key = np.array([3.6, -3.4, 4.6])
-    offsets = [np.zeros(3)] if soft == 1 else [0.18 * np.array([np.cos(a), np.sin(a), 0.0])
-                                               for a in np.linspace(0, 2 * np.pi, soft, endpoint=False)]
-    lights = [(key + o, spot, np.array([0.80, 0.78, 0.74]) / soft, 0.45 / soft, 38, True) for o in offsets]
-    lights += [  # pos, kind, diffuse, specular, cutoff (deg), casts a shadow
+    lights = [  # pos, kind, diffuse, specular, cutoff (deg), casts a shadow
+        (key, spot, np.array([0.80, 0.78, 0.74]), 0.45, 38, True),
         (np.array([0.9, 0.0, 6.0]), sun, np.array([0.24, 0.24, 0.24]), 0.1, 45, False),
         (np.array([-2.4, 2.6, 4.0]), spot, np.array([0.34, 0.36, 0.40]), 0.15, 50, False),
         (np.array([0.9, 4.5, 2.6]), sun, np.array([0.18, 0.20, 0.24]), 0.3, 45, False),
@@ -316,12 +341,17 @@ def _floor(spec, mj, m: dict, fenced: bool) -> None:
     world = spec.worldbody
     x0, x1, y0, y1 = ZONE
     w, z = 0.03, 0.0006
-    mx, along, across = (x0 + x1) / 2, (x1 - x0) / 2 + w, (y1 - y0) / 2 - w
-    for (cx, cy), (hx, hy) in (((mx, y0), (along, w)), ((mx, y1), (along, w)), ((x0, 0.0), (across, w)),
-                               ((x1, 0.0), (across, w))):
-        quat = (1, 0, 0, 0) if hx > hy else (np.cos(np.pi / 4), 0, 0, np.sin(np.pi / 4))
-        _box(world, m["hazard"], (cx, cy, z), (max(hx, hy), w, z), quat, shadow=False, mj=mj)
+    along_y = (np.cos(np.pi / 4), 0, 0, np.sin(np.pi / 4))
+    for y in (y0, y1):
+        _box(world, m["hazard"], ((x0 + x1) / 2, y, z), ((x1 - x0) / 2 + w, w, z), shadow=False, mj=mj)
+    for x in (x0, x1):
+        _box(world, m["hazard"], (x, (y0 + y1) / 2, z), ((y1 - y0) / 2 - w, w, z), along_y, shadow=False, mj=mj)
     fx0, fx1, fy0, fy1 = FENCE
+    hx1, hy0 = HALL[0] + HALL[2], HALL[1] - HALL[3]
+    for d in (0.3, 0.3 + WALKWAY):  # an L-shaped walkway: back line from the left one to the far wall
+        x, y = fx0 - d, fy1 + d
+        _box(world, m["yellow"], ((x + hx1) / 2, y, z), ((hx1 - x) / 2, 0.04, z), shadow=False, mj=mj)
+        _box(world, m["yellow"], (x, (hy0 + y) / 2, z), ((y - hy0) / 2, 0.04, z), along_y, shadow=False, mj=mj)
     height, post = 1.8, 0.03
     xs, ys = np.linspace(fx0, fx1, 5), np.linspace(fy0, fy1, 6)
     corners = [(x, y) for x in xs for y in (fy0, fy1)] + [(x, y) for y in ys[1:-1] for x in (fx0, fx1)]
@@ -379,7 +409,7 @@ def _rack(spec, mj, m: dict) -> None:
     (x, y, z), (hx, hy, hz) = rack.pos, rack.size
     body = rack.parent
     _box(body, m["steel"], (x, y, 0.035), (hx + 0.003, hy + 0.003, 0.035), rgba=(0.16, 0.17, 0.18, 1), mj=mj)
-    _contact(body, m, x, y, hx + 0.14, hy + 0.14, mj)
+    _contact(body, m, x, y, hx + 0.06, hy + 0.06, mj)
     _box(body, m["alu"], (x, y, z + hz + 0.003), (hx + 0.004, hy + 0.004, 0.003), mj=mj)
     for side in (1, -1):
         for k in range(6):
@@ -404,7 +434,7 @@ def _base_plate(g, mj, m: dict) -> None:
         return
     half = max(g.size[0], g.size[1] if box else g.size[0]) + 0.05
     body = g.parent
-    _contact(body, m, g.pos[0], g.pos[1], half + 0.12, half + 0.12, mj)
+    _contact(body, m, g.pos[0], g.pos[1], half + 0.05, half + 0.05, mj)
     _box(body, m["steel"], (g.pos[0], g.pos[1], 0.006), (half, half, 0.006), rgba=(0.22, 0.23, 0.25, 1), mj=mj)
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -446,7 +476,9 @@ def _swap_cell(spec, mj, m: dict) -> None:
     if drone is None:
         return
     for g in drone.geoms:
-        if np.allclose(g.rgba, (0.22, 0.23, 0.25, 1), atol=2e-3) or (
+        if g.name in ("lip", "lip_ramp"):  # a metal catch, so the yellow latch tooth and button stand out against it
+            g.material, g.rgba = m["alu"], [0.80, 0.81, 0.83, 1]
+        elif np.allclose(g.rgba, (0.22, 0.23, 0.25, 1), atol=2e-3) or (
                 np.allclose(g.rgba, (0.12, 0.12, 0.13, 1), atol=2e-3) and g.type == mj.mjtGeom.mjGEOM_CAPSULE
                 and abs(g.fromto[2] - g.fromto[5]) < 1e-6):
             g.material, g.rgba = m["carbon"], [0.55, 0.56, 0.6, 1]
@@ -489,18 +521,27 @@ def _swap_cell(spec, mj, m: dict) -> None:
             band.rgba = [band.rgba[0], band.rgba[1], band.rgba[2], 0.0]
         body_geom = next((g for g in battery.geoms if g.name == f"battery_{k}"), None)
         if body_geom is not None:
-            body_geom.material, body_geom.rgba = m["plastic"], [0.10, 0.10, 0.11, 1]
+            body_geom.material, body_geom.rgba = m["shell"], [0.72, 0.74, 0.77, 1]
         for side in (1, -1):
             angle = -side * np.pi / 2
             _box(battery, mat, (0.0, side * 0.0323, 0.0), (0.058, 0.0145, 0.0002),
                  (np.cos(angle / 2), np.sin(angle / 2), 0, 0), mj=mj)
+        tex.texture(f"look_top_{k}", top_label(colour, k))
+        top = tex.material(f"look_top_{k}", (1, 1, 1, 1), f"look_top_{k}", (1, 1), uniform=False, specular=0.25,
+                           shininess=0.35)
+        _box(battery, top, (-0.028, 0.0, 0.0202), (0.046, 0.027, 0.0002), mj=mj)
+        _box(battery, m["plastic"], (0.059, 0.0, 0.0202), (0.0175, 0.0185, 0.0003), rgba=(0.04, 0.04, 0.045, 1),
+             mj=mj)  # a dark bezel round the latch button
+        for g in spec.geoms:
+            if g.parent.name == f"button_{k}":
+                g.material, g.rgba = m["button"], [1.0, 0.78, 0.05, 1]
 
 
 def build(path, preset: str = "full"):
     """The spec of the model at path with the look added (compile it for rendering only)."""
     import mujoco
 
-    shadowsize, samples, soft = PRESETS[preset]
+    shadowsize, samples = PRESETS[preset]
     spec = mujoco.MjSpec.from_file(str(path))
     probe = spec.compile()
     spec.stat.extent, spec.stat.center = float(probe.stat.extent), list(probe.stat.center)
@@ -510,7 +551,7 @@ def build(path, preset: str = "full"):
     spec.visual.map.shadowscale = 0.6
     s = _Spec(spec)
     m = _materials(s)
-    _lights(spec, mujoco, soft)
+    _lights(spec, mujoco)
     _sky(spec, mujoco)
     _floor(spec, mujoco, m, fenced=any(b.name == "drone" for b in spec.bodies))
     _hall(spec, mujoco, m)

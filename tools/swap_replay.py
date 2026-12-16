@@ -267,7 +267,7 @@ def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float =
     times = [s["t"] for s in states]
     windows = button_windows(states)
     panel = Panel(hello, states, events)
-    model, data = live.load_model(live.ROOT / hello["model"], VIEW_W, HEIGHT, "replay")
+    model, data = live.load_model(live.ROOT / hello["model"], VIEW_W, HEIGHT)
     looks = live.targets(model, hello["model"])
     main_cam, inset_cam = mujoco.MjvCamera(), mujoco.MjvCamera()
     with look.renderer(model, HEIGHT, VIEW_W) as view, look.renderer(model, INSET_H, INSET_W) as close:
