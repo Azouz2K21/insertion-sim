@@ -1,7 +1,7 @@
 """Stand-in for the swap binary: a batch run writes summary.json (and run.jsonl), --live speaks the line protocol.
 
 Seed 3 ends in a safe stop; --set speed_scale above 1.5 breaks the button force limit; a fault switched on in live
-mode stops the run 0.4 s later with the reason the real cell gives.
+mode stops the run 0.4 s later with the reason the real cell gives, unless it comes after its window (WINDOW).
 """
 
 import argparse
@@ -22,6 +22,8 @@ REASONS = {"stuck_joint_b": "arm B tracking error 10.1 mm over 10 mm", "latch_st
 LIMITS = {"peak_button_force_n": 30, "peak_drone_contact_n": 120, "max_tracking_error_mm": 10, "arm_contacts": 0,
           "drone_drops": 0, "release_gap_mm": 5, "lift_m": 0.5}
 STEP_S = 2.0
+# Until when each fault matters: arm B last moves at 12 s, the latch is released at 5 s, arm A opens its hand at 14 s.
+WINDOW = {"stuck_joint_b": 12.0, "latch_stuck": 5.0, "grip_slip_a": 14.0}
 Q = {"A": [0.0, -1.3, -1.6, 2.9, -1.8, 0.0], "B": [-2.4, -1.4, -1.2, -2.1, 1.6, 0.8]}
 
 
@@ -34,9 +36,10 @@ def hello():
 def state(t, params):
     i = min(int(t / STEP_S), len(STEPS) - 1)
     wave = math.sin(t)
-    arms = {a: {"q": [q + 0.1 * wave for q in Q[a]], "qd": [0.1 * math.cos(t)] * 6,
+    arms = {a: {"q": [q + 0.1 * wave for q in Q[a]], "qd": [0.1 if t < WINDOW["stuck_joint_b"] else 0.0] * 6,
                 "torque": [10.0 * params["speed_scale"] * (1 + wave)] * 6, "torque_limit": [330, 330, 150, 56, 56, 56],
-                "tcp": [0, 0, 1], "tcp_target": [0, 0, 1], "tcp_error_mm": 0.3 * abs(wave), "gripper_closed": True}
+                "tcp": [0, 0, 1], "tcp_target": [0, 0, 1], "tcp_error_mm": 0.3 * abs(wave),
+                "gripper_closed": a == "B" or t < WINDOW["grip_slip_a"]}
             for a in ("A", "B")}
     button = 20.0 * params["speed_scale"] if STEPS[i] == "remove_battery" else 0.0
     checks = {"peak_button_force_n": {"value": button, "ok": True}, "peak_drone_contact_n": {"value": 50.0, "ok": True}}
@@ -67,6 +70,8 @@ def batch(args, params):
         while t < min(start + STEP_S, end):
             lines.append(state(t, params))
             t += 0.25
+        if name == "remove_battery":
+            lines.append(event(start + 1.0, "battery 1 latch released (button pressed)"))
         if done is not None:
             lines.append(event(done, f"step {i + 1} {name} done"))
     lines.append(event(end, "safe stop: arm B tracking error" if stop else "sequence done", "error" if stop else "info"))
@@ -99,7 +104,8 @@ def live(params):
             c = json.loads(commands.pop(0))
             if "fault" in c and not stopped:
                 emit(event(t, f"fault {c['fault']} on: test", "warn"))
-                stop_at, reason = t + 0.4, REASONS[c["fault"]]
+                if t < WINDOW[c["fault"]]:
+                    stop_at, reason = t + 0.4, REASONS[c["fault"]]
         i = min(int(t / STEP_S), len(STEPS) - 1)
         if i != step and not stopped and t < STEP_S * len(STEPS):
             step = i

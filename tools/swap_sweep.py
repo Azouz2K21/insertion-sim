@@ -125,8 +125,12 @@ def verdict(summary, checks) -> tuple[bool, list[str]]:
     if "error" in summary:
         return False, [summary["error"]]
     rows = swap_check.evaluate(summary, checks)
-    bad = [f"{r['name']} = {r['value']}" + (f" (limit {r['limit']} {r['unit']})" if r["limit"] is not None else "")
-           for r in rows if not r["ok"]]
+
+    def show(v):
+        return f"{v:.4g}" if isinstance(v, float) else str(v)
+
+    bad = [f"{r['name']} = {show(r['value'])}" + (f" (limit {r['limit']:g} {r['unit']})" if r["limit"] is not None
+                                                  else "") for r in rows if not r["ok"]]
     return not bad, bad
 
 
