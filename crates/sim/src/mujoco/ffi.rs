@@ -2899,6 +2899,7 @@ unsafe extern "C" {
     pub fn mj_resetDataKeyframe(m: *const mjModel, d: *mut mjData, key: ::std::os::raw::c_int);
     pub fn mj_deleteData(d: *mut mjData);
     pub fn mj_kinematics(m: *const mjModel, d: *mut mjData);
+    pub fn mj_rnePostConstraint(m: *const mjModel, d: *mut mjData);
     pub fn mj_name2id(
         m: *const mjModel,
         type_: ::std::os::raw::c_int,

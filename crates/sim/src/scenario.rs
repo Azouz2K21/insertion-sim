@@ -22,6 +22,9 @@ pub struct Scenario {
     pub randomize: Randomize,
     #[serde(default)]
     pub faults: Vec<Fault>,
+    /// Device model fidelity; robot.toml's `[fidelity] mode` when absent.
+    #[serde(default)]
+    pub fidelity: Option<crate::devices::Fidelity>,
     /// Pass criteria; read by the tools, not by the sim.
     #[serde(default)]
     pub criteria: toml::Table,

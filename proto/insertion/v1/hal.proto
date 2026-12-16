@@ -90,4 +90,11 @@ message RunInfo {
   string sim_version = 6;
   string mujoco_version = 7;
   double seat_depth_m = 8;             // insertion depth of the seat point: the plug is seated there
+  Fidelity fidelity = 9;               // device model fidelity of the run
+}
+
+// How much of the joint hardware the sim models (docs/fidelity.md).
+enum Fidelity {
+  FIDELITY_IDEAL = 0;                  // PI velocity drives on the true joint speed, rigid joints
+  FIDELITY_HIGH = 1;                   // motors, flexible geared joints with friction, encoder-based drive loops, command delay
 }

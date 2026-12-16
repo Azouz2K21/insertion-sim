@@ -62,6 +62,7 @@ pub struct Cell {
     socket_rest: Pose,
     motion: Vec<Sine>,
     connector_n: f64,
+    free_damping: [f64; 6],
 }
 
 impl Cell {
@@ -97,6 +98,7 @@ impl Cell {
             },
             motion: Vec::new(),
             connector_n: 0.0,
+            free_damping: [0.0; 6],
             data: Data::new(&model),
             model,
         };
@@ -141,10 +143,23 @@ impl Cell {
         self.data.forward(&self.model);
     }
 
+    /// Hand the rotor inertia to actuator models (armature off) and give each free joint its gear damping, N m s/rad.
+    pub fn use_actuators(&mut self, damping: [f64; 6]) {
+        for (j, &dof) in self.dof_adr.iter().enumerate() {
+            self.model.dof_armature_mut()[dof] = 0.0;
+            self.model.dof_damping_mut()[dof] = damping[j];
+        }
+        self.free_damping = damping;
+    }
+
     /// Lock a joint with a large viscous torque (brake or seized gear), or release it.
     pub fn set_joint_locked(&mut self, joint: usize, locked: bool) {
         const LOCK_DAMPING: f64 = 1.0e5;
-        self.model.dof_damping_mut()[self.dof_adr[joint]] = if locked { LOCK_DAMPING } else { 0.0 };
+        self.model.dof_damping_mut()[self.dof_adr[joint]] = if locked {
+            LOCK_DAMPING
+        } else {
+            self.free_damping[joint]
+        };
     }
 
     /// Advance one physics step at time `t` (s) with these arm joint torques (N m).

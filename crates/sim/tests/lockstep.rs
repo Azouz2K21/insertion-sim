@@ -22,6 +22,7 @@ async fn run(port: u16, out: &Path, max_cycles: u64) -> (Vec<(u64, u64)>, RunSta
         models: default_models(),
         seed: 5,
         out: out.to_path_buf(),
+        fidelity: None,
     };
     let hardware = Hardware::new(setup).unwrap();
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));

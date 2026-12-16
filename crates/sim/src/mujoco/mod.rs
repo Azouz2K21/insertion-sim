@@ -153,6 +153,13 @@ impl Model {
         unsafe { std::slice::from_raw_parts_mut(m.dof_damping, m.nv as usize) }
     }
 
+    /// Rotor inertia added to each degree of freedom (armature), kg m^2 or kg.
+    pub fn dof_armature_mut(&mut self) -> &mut [f64] {
+        let m = self.raw_mut();
+        // SAFETY: MuJoCo allocates nv entries; `&mut self` makes the access exclusive.
+        unsafe { std::slice::from_raw_parts_mut(m.dof_armature, m.nv as usize) }
+    }
+
     /// Number of equality constraints.
     pub fn neq(&self) -> usize {
         self.raw().neq as usize
@@ -194,6 +201,14 @@ impl Model {
         // SAFETY: MuJoCo allocates nbody entries.
         let ids = unsafe { std::slice::from_raw_parts(m.body_mocapid, m.nbody as usize) };
         usize::try_from(ids[body]).ok()
+    }
+
+    /// Body a site is attached to.
+    pub fn site_body(&self, site: usize) -> usize {
+        let m = self.raw();
+        // SAFETY: MuJoCo allocates nsite entries.
+        let ids = unsafe { std::slice::from_raw_parts(m.site_bodyid, m.nsite as usize) };
+        ids[site] as usize
     }
 
     /// Address of a sensor in sensordata.
@@ -450,6 +465,42 @@ impl Data {
         }
     }
 
+    /// Force then torque (about `point`) that a body's parent exerts on the body's subtree, in the frame `rot` (row-major, to world).
+    ///
+    /// Computed like MuJoCo's force/torque sensors, from the state of the last step's start.
+    pub fn body_wrench(
+        &mut self,
+        model: &Model,
+        body: usize,
+        point: [f64; 3],
+        rot: [f64; 9],
+    ) -> [f64; 6] {
+        self.check(model);
+        assert!(body < self.sizes.nbody);
+        // SAFETY: model and data belong together.
+        unsafe { ffi::mj_rnePostConstraint(model.ptr.as_ptr(), self.ptr.as_ptr()) };
+        let m = model.raw();
+        // SAFETY: MuJoCo allocates nbody root ids.
+        let root = unsafe { *m.body_rootid.add(body) } as usize;
+        let cfrc = self.slice(self.raw().cfrc_int, 6 * self.sizes.nbody);
+        let com = self.slice(self.raw().subtree_com, 3 * self.sizes.nbody);
+        let (t, f) = (
+            &cfrc[6 * body..6 * body + 3],
+            &cfrc[6 * body + 3..6 * body + 6],
+        );
+        let r: [f64; 3] = std::array::from_fn(|k| point[k] - com[3 * root + k]);
+        let moved = [
+            t[0] - (r[1] * f[2] - r[2] * f[1]),
+            t[1] - (r[2] * f[0] - r[0] * f[2]),
+            t[2] - (r[0] * f[1] - r[1] * f[0]),
+        ];
+        let local = |v: &[f64]| -> [f64; 3] {
+            std::array::from_fn(|c| (0..3).map(|k| rot[3 * k + c] * v[k]).sum())
+        };
+        let (fl, tl) = (local(f), local(&moved));
+        [fl[0], fl[1], fl[2], tl[0], tl[1], tl[2]]
+    }
+
     /// Linear velocity of a site in the world frame.
     pub fn site_linear_velocity(&self, model: &Model, site: usize) -> [f64; 3] {
         self.check(model);
@@ -572,6 +623,27 @@ mod tests {
             "{}",
             d.contact_dist(0)
         );
+    }
+
+    #[test]
+    fn body_wrench_matches_the_force_torque_sensor() {
+        let m = cell();
+        let mut d = Data::new(&m);
+        d.reset_to_key(&m, m.id(Obj::Key, "start").unwrap());
+        d.forward(&m);
+        let sensor = |name| m.sensor_adr(m.id(Obj::Sensor, name).unwrap());
+        let (f, t) = (sensor("ft_force"), sensor("ft_torque"));
+        let site = m.id(Obj::Site, "ft").unwrap();
+        let body = m.site_body(site);
+        let pos: [f64; 3] = d.site_xpos()[3 * site..3 * site + 3].try_into().unwrap();
+        let rot: [f64; 9] = d.site_xmat()[9 * site..9 * site + 9].try_into().unwrap();
+        let w = d.body_wrench(&m, body, pos, rot);
+        let s = d.sensordata();
+        let want = [s[f], s[f + 1], s[f + 2], s[t], s[t + 1], s[t + 2]];
+        for k in 0..6 {
+            assert!((w[k] - want[k]).abs() < 1e-9, "{w:?} {want:?}");
+        }
+        assert!(w[..3].iter().map(|v| v * v).sum::<f64>().sqrt() > 50.0);
     }
 
     #[test]

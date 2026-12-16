@@ -71,3 +71,37 @@ flange_to_tip_quat_wxyz = [1.0, 0.0, 0.0, 0.0]
 payload_mass_kg = 4.15
 sensed_mass_kg = 6.33                                   # everything beyond the F/T sensor: gripper, fingers, payload
 sensed_com_m = [0.0003, 0.0013, 0.2189]                 # its centre of mass in the sensor frame (the sensor frame is the flange frame)
+
+[fidelity]
+mode = "high"                    # "ideal": the PI drives above on the true joint speed, rigid joints (the original model); "high": [actuators] below
+command_delay_steps = [1, 2]     # a new velocity command takes effect 1 or 2 physics steps (0.5 or 1.0 ms, seeded) into its period: bus transfer plus drive cycle
+swap_encoder_noise_counts = 1.0  # swap cell sensors: the nominal insertion scenario's values
+swap_ft_noise_n = 0.5
+swap_ft_latency_periods = 1
+
+# High-fidelity joint actuators, base to wrist; output side unless named motor. Source or assumption of each value in docs/fidelity.md.
+[actuators]
+gear_ratio = [101.0, 101.0, 101.0, 101.0, 101.0, 101.0]                       # assumption: the ratio widely reported for these joints; not in the datasheet
+rotor_inertia_kg_m2 = [9.0e-5, 9.0e-5, 4.5e-5, 1.6e-5, 1.6e-5, 1.6e-5]       # assumption: rotor plus wave generator, motor side; 0.92, 0.46, 0.16 kg m^2 at the output
+torque_constant_nm_a = [0.16, 0.16, 0.11, 0.11, 0.11, 0.11]                 # assumption: no-load speed 1.4 times the datasheet maximum joint speed at 48 V
+resistance_ohm = [1.5, 1.5, 2.2, 6.0, 6.0, 6.0]                             # assumption: the peak torque holds up to half the maximum joint speed
+bus_voltage_v = 48.0                                                        # assumption: a 48 V joint supply
+current_time_constant_s = 0.0001                                           # assumption: closed current loop near 1.6 kHz
+stiffness_nm_rad = [7.8e4, 7.8e4, 3.4e4, 1.1e4, 1.1e4, 1.1e4]              # assumption: mid-load (K2) catalogue stiffness of harmonic drives of these torque classes
+gear_damping_nm_s_rad = [50.0, 50.0, 25.0, 2.0, 2.0, 2.0]                  # assumption: a few percent of critical damping of each joint mode
+coulomb_nm = [9.0, 9.0, 5.0, 1.8, 1.8, 1.8]                                 # assumption: about 3 % of the rated torque
+breakaway_nm = [11.7, 11.7, 6.5, 2.3, 2.3, 2.3]                             # assumption: 1.3 times Coulomb at rest (Stribeck peak)
+stribeck_speed_rad_s = 0.02                                                # assumption
+viscous_nm_s_rad = [8.0, 8.0, 4.0, 1.0, 1.0, 1.0]                           # assumption
+friction_smoothing_rad_s = 0.002                                           # friction builds up over this speed (tanh): no stick-slip state machine
+efficiency = 0.9                                                           # assumption: 10 % of the transmitted torque adds to the Coulomb friction
+control_rate_hz = 8000.0                                                   # drive position and velocity loops; the current loop is the lag above
+position_gain_per_s = [30.0, 20.0, 30.0, 30.0, 30.0, 30.0]
+velocity_kp = [1200.0, 1800.0, 600.0, 120.0, 120.0, 120.0]                     # N m per rad/s at the output
+velocity_ki = [24000.0, 36000.0, 12000.0, 3600.0, 3600.0, 3600.0]               # N m per rad
+following_limit_rad = 0.02                                                 # position reference dragged along beyond this error (anti-windup)
+friction_feedforward = 0.8                                                 # assumption: the drive's friction model is 20 % short of the joint's
+feedforward_smoothing_rad_s = 0.005                                        # Coulomb feedforward changes sign over this speed of the reference
+speed_filter_hz = 2000.0                                                   # first-order filter on the encoder difference speed
+motor_counts_per_rev = 131072                                              # assumption: 17-bit motor encoder
+motor_encoder_noise_counts = 0.5                                           # assumption: interpolation noise, standard deviation
