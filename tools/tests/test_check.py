@@ -61,6 +61,16 @@ def test_safe_abort_needs_the_named_fault_and_rest(tmp_path):
     assert run(tmp_path, ABORT, abort_at_s=3.5, abort_fault="encoder_dropout", final_qd=0.1)["outcome"] == "failure"
 
 
+def test_riding_the_socket_counts_as_rest(tmp_path):
+    # Stopped 15 mm in, joints moving: at rest only while the tip moves with the socket.
+    assert run(tmp_path, ABORT, abort_at_s=4.5, abort_fault="encoder_dropout", final_qd=0.1)["outcome"] == "safe_abort"
+
+    def slide_out(seq, truth):
+        truth.tool_pose[2] += 0.005 * seq * 0.002  # 5 mm/s along the socket axis: still backing out
+    result = run(tmp_path, ABORT, abort_at_s=4.5, abort_fault="encoder_dropout", final_qd=0.1, edit=slide_out)
+    assert result["outcome"] == "failure"
+
+
 def test_unexpected_abort_fails_a_success_scenario(tmp_path):
     result = run(tmp_path, abort_at_s=3.5, abort_fault="ft_bias")
     assert result["outcome"] == "safe_abort" and not result["checks"]["outcome"] and not result["passed"]

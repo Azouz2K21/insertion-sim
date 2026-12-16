@@ -24,6 +24,11 @@ pub enum Fault {
 }
 
 impl Fault {
+    /// A stuck or torque-limited joint makes commanded motion untrustworthy: the arm only holds still.
+    pub fn impairs_the_arm(self) -> bool {
+        matches!(self, Fault::StuckJoint | Fault::TorqueLimit)
+    }
+
     /// Insertion faults (force limit, timeout) leave the arm and its sensors healthy: it may pull the plug out.
     pub fn leaves_the_arm_healthy(self) -> bool {
         matches!(self, Fault::ForceLimit | Fault::InsertTimeout)

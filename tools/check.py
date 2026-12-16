@@ -13,6 +13,8 @@ import runlog
 
 SEATED_TOLERANCE_MM = 0.5  # seated: insertion depth within this of the seat depth
 REST_SPEED_RAD_S = 0.01  # at rest: every joint slower than this
+RIDE_SPEED_M_S = 0.002  # or in the socket and slower than this relative to it: under half the 5 mm/s back-out
+RIDE_WINDOW_S = 0.5  # net motion over the last this long: tracking jitter of a tenth of a millimetre is not moving
 ABORT_FORCE_N = 5.0  # safe abort: axial force under this at the end
 FINAL_S = 0.1  # final side load: mean over the end of the run
 LIMITS = {
@@ -28,10 +30,31 @@ REST_LIMITS = {"max_final_side_load_n": "final_side_load_n"}  # apart from LIMIT
 ABORT_LIMITS = ("max_push_n",)  # the only limits that apply to a safe_abort scenario
 
 
+def rotation(quat_wxyz) -> np.ndarray:
+    """Rotation matrix of a unit quaternion."""
+    w, x, y, z = quat_wxyz
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
 def z_axis(quat_wxyz) -> np.ndarray:
     """Third column of the rotation matrix: the plug axis of the tool pose, the socket axis of the socket pose."""
-    w, x, y, z = quat_wxyz
-    return np.array([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)])
+    return rotation(quat_wxyz)[:, 2]
+
+
+def tip_in_socket(truth) -> np.ndarray:
+    """Plug tip position in the socket frame."""
+    return rotation(truth.socket_pose[3:]).T @ (np.array(truth.tool_pose[:3]) - np.array(truth.socket_pose[:3]))
+
+
+def rides_the_socket(truths) -> bool:
+    """Payload in the socket at the end and moving only with it over the last RIDE_WINDOW_S."""
+    last = truths[-1]
+    start = next(t for t in truths if t.sim_time_ns >= last.sim_time_ns - RIDE_WINDOW_S * 1e9)
+    dt = (last.sim_time_ns - start.sim_time_ns) / 1e9
+    moved = float(np.linalg.norm(tip_in_socket(last) - tip_in_socket(start)))
+    return last.insertion_depth_m > 0 and dt > 0 and moved < RIDE_SPEED_M_S * dt
 
 
 def lateral_m(truth) -> float:
@@ -90,7 +113,8 @@ def evaluate(records, criteria) -> dict:
     final = commands[-1].msg.status
     expected = criteria.get("expected_fault", "")
     named = final.fault == expected if expected else final.fault != ""
-    at_rest = max(abs(v) for v in last.qd) < REST_SPEED_RAD_S and last.axial_force_n < ABORT_FORCE_N
+    still = max(abs(v) for v in last.qd) < REST_SPEED_RAD_S or rides_the_socket(truths)
+    at_rest = still and last.axial_force_n < ABORT_FORCE_N
     if final.state == "Done" and seated(last):
         outcome = "success"
     elif final.state == "SafeStop" and named and at_rest:

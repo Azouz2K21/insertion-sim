@@ -26,7 +26,7 @@ pub enum State {
     Insert,
     /// Seated: keep the plug at the seat of the moving socket.
     Done,
-    /// Stopped for `fault`; if in contact, the plug is pulled out (healthy arm) or backed out from `from`.
+    /// Stopped for `fault`; in contact, the plug is pulled out (healthy arm), backed out from `from` (impaired arm) or rides the socket.
     SafeStop {
         fault: Fault,
         from: Vector3<f64>,
@@ -161,6 +161,7 @@ impl Controller {
             // The end hold starts once the back-out is over.
             self.since = now;
         }
+        let aim = aim.or_else(|| self.ride(&m));
         self.command = self.motor_command(now, &m, aim.as_ref());
         self.status = ControllerStatus {
             state: self.state.name().into(),
@@ -227,13 +228,13 @@ impl Controller {
             }
             (
                 State::SafeStop {
+                    fault,
                     from,
                     in_contact: true,
-                    ..
                 },
                 _,
                 _,
-            ) => self.back_out(&m.tip, from, m.axial),
+            ) if fault.impairs_the_arm() => self.back_out(&m.tip, from, m.axial),
             (State::SafeStop { .. }, _, _) => None,
             // Wait for the first tracker sample and the force tare.
             (_, None, _) | (_, _, None) => None,
@@ -365,6 +366,30 @@ impl Controller {
             axis: socket.axis,
             velocity: self.carried(socket, push),
             max_speed: c.mate_speed_m_s,
+        })
+    }
+
+    /// Stopped inside the socket with a sound arm: ride the socket in place and give way to every contact force.
+    fn ride(&self, m: &Measured) -> Option<Aim> {
+        let (
+            State::SafeStop {
+                fault,
+                in_contact: true,
+                ..
+            },
+            Some(s),
+        ) = (self.state, m.socket)
+        else {
+            return None;
+        };
+        let push = m.push.unwrap_or_default();
+        let depth = (m.tip.translation.vector - s.mouth).dot(&s.axis);
+        (depth > 0.0 && !fault.impairs_the_arm()).then(|| Aim {
+            point: s.mouth + s.axis * depth,
+            axis: s.axis,
+            velocity: self.carried(&s, push)
+                - s.axis * push.dot(&s.axis) * self.config.give_way_m_s_per_n,
+            max_speed: self.config.backout_speed_m_s,
         })
     }
 

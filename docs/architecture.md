@@ -73,7 +73,7 @@ Fault detection, each ending in `SafeStop` with the fault named in `ControllerSt
 | torque_limit | a drive reports `torque_limited` for longer than a hold time |
 | message_loss | `frame_lost`, or `applied_command_seq` behind `seq`, more than the tolerated count in a window |
 
-Safe state: velocity commands go to zero; if the payload is in contact it backs out along the socket axis at low speed until the axial force is under a small bound, then holds (after `force_limit` or `insert_timeout` the arm is healthy, so it pulls the payload out of the moving socket first); drives stay enabled unless a joint cannot be measured (then drives off, brakes on).
+Safe state: velocity commands go to zero; if the payload is in contact, a healthy arm (`force_limit`, `insert_timeout`) pulls it out of the moving socket, an impaired arm (`stuck_joint`, `torque_limit`) backs out along the socket axis at low speed until the axial force is under a small bound and then holds still, and any other arm rides the socket in place giving way to contact; drives stay enabled unless a joint cannot be measured (then drives off, brakes on). An arm cannot be still inside a socket that moves without fighting it, so at rest there means moving only with the socket; an impaired arm is not trusted to move, so the socket carries it through its drives.
 
 ## Telemetry (MCAP, protobuf encoding)
 
@@ -83,7 +83,7 @@ One file per run, written by the sim. `log_time` = sim time in ns. Channels: `/r
 
 Computed by `tools/check.py` from `/truth` and the controller status in `/bus/command`, compared with the scenario's `[criteria]`:
 
-- outcome: `success` (seated and controller `Done`), `safe_abort` (controller `SafeStop` with the expected fault named, at rest, axial force under the bound), else `failure`
+- outcome: `success` (seated and controller `Done`), `safe_abort` (controller `SafeStop` with the expected fault named, at rest (joints still, or the payload moving only with the socket it is in), axial force under the bound), else `failure`
 - peak push (N): largest axial contact force
 - insertion time (s): from entering `Insert` to seated
 - final position error (mm): distance between the plug tip and the socket seat point at the end of the run
