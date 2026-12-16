@@ -31,7 +31,8 @@ Python tools for the two cells. Run them from the repository root with the `.ven
 | `replay.py` | GIF and MP4 of a run: the arm and the moving socket beside the telemetry |
 | `viewer.py` | Live replay of a run in MuJoCo's interactive viewer |
 | `stills.py` | High-resolution stills of a run: the cell and the labelled arm joints |
-| `look.py` | Render-only look (lights, floor, hall) used by the stills |
+| `look.py` | Render-only look (lights, floor, hall) used by the replays, stills and viewer |
+| `dress.py` | Render-only detail of the cell: gripper, module, socket, motion stage and stands; physics never sees it |
 
 ## Fidelity
 

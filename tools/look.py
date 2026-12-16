@@ -12,10 +12,12 @@ made here with numpy, no joints or bodies, so qpos and the body list stay those 
 
 import numpy as np
 
+import dress
+
 # shadow map size and MSAA samples: full for stills, live for a real-time view
 PRESETS = {"full": (8192, 8), "live": (2048, 4)}
 SKY_TOP, SKY_HORIZON = (0.80, 0.83, 0.87), (0.93, 0.94, 0.95)
-HALL = (0.95, 0.0, 9.0, 8.0)  # centre x, y and half sizes of the hall round the cell (m)
+HALL = (9.0, 8.0)  # half sizes of the hall round the cell (m)
 
 
 def _noise(n: int, beta: float, rng, aniso=(1.0, 1.0)) -> np.ndarray:
@@ -127,22 +129,21 @@ def _materials(s: _Spec) -> dict:
     }
 
 
-def _lights(spec, mj) -> None:
+def _lights(spec, mj, target) -> None:
     """One shadow-casting key light; a top light, a fill and a cool rim light without shadows (a top light's shadow
     map streaks upright tubes, and several shadow casters leave ghost copies); almost no headlight."""
     for light in list(spec.lights):
         spec.delete(light)
     spot, sun = mj.mjtLightType.mjLIGHT_SPOT, mj.mjtLightType.mjLIGHT_DIRECTIONAL
-    target = np.array([0.9, 0.0, 0.6])
-    key = np.array([3.6, -3.4, 4.6])
-    lights = [  # pos, kind, diffuse, specular, cutoff (deg), casts a shadow
-        (key, spot, np.array([0.80, 0.78, 0.74]), 0.45, 38, True),
-        (np.array([0.9, 0.0, 6.0]), sun, np.array([0.24, 0.24, 0.24]), 0.1, 45, False),
-        (np.array([-2.4, 2.6, 4.0]), spot, np.array([0.34, 0.36, 0.40]), 0.15, 50, False),
-        (np.array([0.9, 4.5, 2.6]), sun, np.array([0.18, 0.20, 0.24]), 0.3, 45, False),
+    lights = [  # offset from the target, kind, diffuse, specular, cutoff (deg), casts a shadow
+        ((0.9, 3.4, 4.2), spot, np.array([0.80, 0.78, 0.74]), 0.45, 38, True),
+        ((0.0, 0.0, 5.4), sun, np.array([0.24, 0.24, 0.24]), 0.1, 45, False),
+        ((-3.4, 0.9, 2.5), spot, np.array([0.34, 0.36, 0.40]), 0.15, 50, False),
+        ((2.0, -3.4, 2.6), sun, np.array([0.18, 0.20, 0.24]), 0.3, 45, False),
     ]
-    for pos, kind, diffuse, specular, cutoff, shadow in lights:
-        top = kind == sun and pos[2] > 5
+    for offset, kind, diffuse, specular, cutoff, shadow in lights:
+        pos = target + np.array(offset)
+        top = kind == sun and offset[2] > 5
         direction = np.array([0.0, 0.0, -1.0]) if top else target - pos
         spec.worldbody.add_light(pos=list(pos), dir=list(direction / np.linalg.norm(direction)), type=kind,
                                  diffuse=list(diffuse), specular=[specular] * 3, ambient=[0.10 if top else 0.0] * 3,
@@ -191,11 +192,11 @@ def _plane(body, mat, pos, half, quat, rgba=None, mj=None):
     return g
 
 
-def _hall(spec, mj, m: dict) -> None:
+def _hall(spec, mj, m: dict, centre) -> None:
     """Walls of a factory hall round the cell (planes facing in, so a camera outside sees through them), with a
     painted dado, ribbed cladding and a strip of windows, and steel columns along them."""
     world = spec.worldbody
-    cx, cy, hx, hy = HALL
+    (cx, cy), (hx, hy) = centre, HALL
     up = _axis_quat((1, 0, 0), np.pi / 2)
     down = _axis_quat((1, 0, 0), -np.pi / 2)
     turn = _axis_quat((0, 0, 1), np.pi / 2)
@@ -213,8 +214,21 @@ def _hall(spec, mj, m: dict) -> None:
             _box(world, m["column"], (x, y, 3.6), (0.15, 0.15, 3.6), shadow=False, mj=mj)
 
 
-def build(path, preset: str = "full"):
-    """The spec of the model at path with the look added (compile it for rendering only)."""
+def _target(probe) -> np.ndarray:
+    """Where the lights aim: halfway between the arm's base and the socket, else the model's centre."""
+    import mujoco
+
+    names = [probe.body(i).name for i in range(probe.nbody)]
+    if "socket" not in names:
+        return np.array([*probe.stat.center[:2], 0.6])
+    data = mujoco.MjData(probe)
+    mujoco.mj_kinematics(probe, data)
+    return np.array([*(data.xpos[probe.body("socket").id][:2] / 2), 0.6])
+
+
+def build(path, preset: str = "full", debris: bool = False):
+    """The spec of the model at path with the look added (compile it for rendering only); debris shows the
+    cell's foreign object, which only some scenarios turn on."""
     import mujoco
 
     shadowsize, samples = PRESETS[preset]
@@ -227,10 +241,13 @@ def build(path, preset: str = "full"):
     spec.visual.map.shadowscale = 0.6
     s = _Spec(spec)
     m = _materials(s)
-    _lights(spec, mujoco)
+    target = _target(probe)
+    _lights(spec, mujoco, target)
     _sky(spec, mujoco)
     _floor(spec, mujoco, m)
-    _hall(spec, mujoco, m)
+    _hall(spec, mujoco, m, target[:2])
+    if dress.applies(spec):
+        dress.dress(spec, mujoco, probe, debris)
     for mat in spec.materials:
         if mat.name in ("black", "jointgray", "linkgray", "urblue"):
             mat.specular, mat.shininess = {"black": (0.35, 0.45), "urblue": (0.25, 0.3)}.get(mat.name, (0.5, 0.6))
@@ -240,11 +257,11 @@ def build(path, preset: str = "full"):
     return spec
 
 
-def load(path, width: int = 1280, height: int = 720, preset: str = "full"):
+def load(path, width: int = 1280, height: int = 720, preset: str = "full", debris: bool = False):
     """(model, data) of the model at path with the look, for rendering only, with an offscreen buffer to fit."""
     import mujoco
 
-    model = build(path, preset).compile()
+    model = build(path, preset, debris).compile()
     model.vis.global_.offwidth = max(model.vis.global_.offwidth, width)
     model.vis.global_.offheight = max(model.vis.global_.offheight, height)
     data = mujoco.MjData(model)
