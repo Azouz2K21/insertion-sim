@@ -143,6 +143,8 @@ def main(argv=None) -> int:
     parser.add_argument("--timeout", type=float, default=300.0, help="wall seconds per process")
     parser.add_argument("--markdown", type=Path, help="append the results table to this file")
     parser.add_argument("--prune", action="store_true", help="delete the run logs of passing runs (for sweeps)")
+    parser.add_argument("--min-pass-rate", type=float, default=1.0,
+                        help="succeed when at least this fraction of runs pass (determinism is always required)")
     parser.add_argument("--first-port", type=int, default=PORTS[0])
     parser.add_argument("--last-port", type=int, default=PORTS[1])
     args = parser.parse_args(argv)
@@ -159,7 +161,10 @@ def main(argv=None) -> int:
     if args.markdown:
         with open(args.markdown, "a", encoding="utf-8") as f:
             f.write(table)
-    return 0 if all(s["passed"] for s in summaries) else 1
+    passed = sum(bool(s["passed"]) for s in summaries)
+    deterministic = all(s.get("deterministic", True) for s in summaries)
+    print(f"{passed} of {len(summaries)} runs passed")
+    return 0 if deterministic and passed >= args.min_pass_rate * len(summaries) else 1
 
 
 if __name__ == "__main__":

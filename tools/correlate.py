@@ -84,18 +84,19 @@ def harmonic_design(t, f, harmonics):
 
 
 def best_frequency(t, y, band, harmonics, extra=None):
-    """Grid then local search for the fundamental frequency whose harmonic least-squares fit leaves least residual."""
-    def residual(f):
-        a = harmonic_design(t, f, harmonics)
+    """Fundamental frequency by a grid of single-sine fits (no sub-harmonic ambiguity), then refined with all
+    harmonics; returns it with the least-squares coefficients [offset, sin/cos per harmonic, extra columns]."""
+    def residual(f, h):
+        a = harmonic_design(t, f, h)
         a = np.column_stack([np.ones_like(t), a] + ([extra] if extra is not None else []))
         coef, *_ = np.linalg.lstsq(a, y, rcond=None)
         return float(np.sum((y - a @ coef) ** 2)), coef
     grid = np.arange(band[0], band[1], 0.004)
-    f = grid[int(np.argmin([residual(f)[0] for f in grid]))]
+    f = grid[int(np.argmin([residual(f, 1)[0] for f in grid]))]
     for step in (0.001, 0.0002):
         local = np.arange(f - 5 * step, f + 5 * step, step)
-        f = local[int(np.argmin([residual(g)[0] for g in local]))]
-    return f, residual(f)[1]
+        f = local[int(np.argmin([residual(g, harmonics)[0] for g in local]))]
+    return f, residual(f, harmonics)[1]
 
 
 def wave_params(coef, harmonics):
@@ -117,7 +118,11 @@ def fit_motion(t, y) -> dict:
     """Respiratory then cardiac harmonic fits of the surface record (frequency bands as the robot's estimator)."""
     est = ROBOT["estimator"]
     t = t - t[0]
-    fr, _ = best_frequency(t, y, est["respiratory_hz"], 2)
+    n = int(round(1.0 / np.median(np.diff(t))))  # samples per second
+    trend = np.convolve(y, np.ones(n) / n, mode="same")
+    inner = slice(n // 2, len(y) - n // 2)
+    fc, _ = best_frequency(t[inner], (y - trend)[inner], est["cardiac_hz"], 3)
+    fr, _ = best_frequency(t, y, est["respiratory_hz"], 2, extra=harmonic_design(t, fc, 3))
     resp = harmonic_design(t, fr, 2)
     fc, coef = best_frequency(t, y, est["cardiac_hz"], 3, extra=resp)
     c_amps, c_phases, c_pp = wave_params(coef[1:7], 3)
@@ -254,7 +259,7 @@ def simulate(scenario_text: str, name: str, seed: int, out: Path, args) -> dict:
 def export_trace(sig, path: Path) -> None:
     """The reference's surface record as a motion trace (t_s, z_um) for [motion] trace = ... in a scenario."""
     lines = ["t_s,z_um"] + [f"{t:.4f},{z:.2f}" for t, z in zip(sig["surface_t"], sig["surface"])]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 def table(before: dict, after: dict) -> str:
