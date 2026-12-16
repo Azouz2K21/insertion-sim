@@ -1,0 +1,228 @@
+{
+ "mujoco": "4.1.0",
+ "bias": [
+  {
+   "model": "cell.xml",
+   "poses": 50,
+   "dofs": 9,
+   "max_error": 1.9895196601282805e-13,
+   "largest_torque": 188.95053529162342,
+   "limit": 1e-06,
+   "ok": true
+  },
+  {
+   "model": "swap_cell.xml",
+   "poses": 50,
+   "dofs": 16,
+   "max_error": 1.9895196601282805e-13,
+   "largest_torque": 134.1718508916566,
+   "limit": 1e-06,
+   "ok": true
+  }
+ ],
+ "energy": [
+  {
+   "model": "cell.xml",
+   "integrator": "IMPLICITFAST",
+   "dt_s": 0.0005,
+   "seconds": 10.0,
+   "nudge_rad_s": 0.5,
+   "max_kinetic_j": 1.550574838267781,
+   "max_drift_j": 0.003061687570429683,
+   "drift_pct": 0.19745500151737505,
+   "limit_pct": 1.0,
+   "ok": true
+  },
+  {
+   "model": "cell.xml",
+   "integrator": "IMPLICITFAST",
+   "dt_s": 0.00025,
+   "seconds": 10.0,
+   "nudge_rad_s": 0.5,
+   "max_kinetic_j": 1.550258926167501,
+   "max_drift_j": 0.0015114163059379848,
+   "drift_pct": 0.09749444305245565,
+   "limit_pct": 1.0,
+   "ok": true
+  },
+  {
+   "model": "cell.xml",
+   "integrator": "RK4",
+   "dt_s": 0.0005,
+   "seconds": 10.0,
+   "nudge_rad_s": 0.5,
+   "max_kinetic_j": 1.549946768626375,
+   "max_drift_j": 2.8563817977556027e-12,
+   "drift_pct": 1.8428902563454117e-10,
+   "limit_pct": 0.001,
+   "ok": true
+  },
+  {
+   "model": "swap_cell.xml",
+   "integrator": "IMPLICITFAST",
+   "dt_s": 0.0005,
+   "seconds": 10.0,
+   "nudge_rad_s": 0.5,
+   "max_kinetic_j": 1.025635945714202,
+   "max_drift_j": 0.003761558546681698,
+   "drift_pct": 0.3667537748067454,
+   "limit_pct": 1.0,
+   "ok": true
+  },
+  {
+   "model": "swap_cell.xml",
+   "integrator": "IMPLICITFAST",
+   "dt_s": 0.00025,
+   "seconds": 10.0,
+   "nudge_rad_s": 0.5,
+   "max_kinetic_j": 1.0265242025956487,
+   "max_drift_j": 0.0018832952054630425,
+   "drift_pct": 0.18346330273567635,
+   "limit_pct": 1.0,
+   "ok": true
+  },
+  {
+   "model": "swap_cell.xml",
+   "integrator": "RK4",
+   "dt_s": 0.0005,
+   "seconds": 10.0,
+   "nudge_rad_s": 0.5,
+   "max_kinetic_j": 1.0274559447126541,
+   "max_drift_j": 8.597567102697212e-13,
+   "drift_pct": 8.367820680721908e-11,
+   "limit_pct": 0.001,
+   "ok": true
+  }
+ ],
+ "rest": {
+  "battery_2 in slot 2": {
+   "weight_n": 5.9841,
+   "drift_mm": 2.51701111793924e-06,
+   "turn_deg": 0.0,
+   "speed_max_mm_s": 5.596977157586624e-07,
+   "speed_rms_mm_s": 5.593942832891389e-07,
+   "support_mean_pct": 99.99999999999397,
+   "support_std_pct": 3.034294482978941e-10,
+   "limits": {
+    "drift_mm": 0.1,
+    "speed_max_mm_s": 1.0,
+    "support_error_pct": 1.0,
+    "support_std_pct": 2.0
+   },
+   "ok": true
+  },
+  "drone on the pad": {
+   "weight_n": 19.7181,
+   "drift_mm": 7.773564280747284e-09,
+   "turn_deg": 0.0,
+   "speed_max_mm_s": 1.987490296934757e-08,
+   "speed_rms_mm_s": 5.4321157598586925e-09,
+   "support_mean_pct": 100.00000000182754,
+   "support_std_pct": 1.162843131130466e-09,
+   "limits": {
+    "drift_mm": 0.1,
+    "speed_max_mm_s": 1.0,
+    "support_error_pct": 1.0,
+    "support_std_pct": 2.0
+   },
+   "ok": true
+  }
+ },
+ "convergence": {
+  "dt_s": [
+   0.0005,
+   0.00025,
+   0.000125
+  ],
+  "insertion": {
+   "peak_push_n": [
+    36.72903885040206,
+    38.09459280026652,
+    36.99749529356637
+   ],
+   "insertion_time_s": [
+    4.664,
+    4.664,
+    4.666
+   ],
+   "final_position_error_mm": [
+    0.09699522449325637,
+    0.09699285420377111,
+    0.0974853080681698
+   ],
+   "final_side_load_n": [
+    6.969036887967493,
+    6.1998616954267165,
+    6.1896989162283305
+   ],
+   "misalignment_deg": [
+    0.003047744236001347,
+    0.0031268471094848325,
+    0.0033017317870173615
+   ],
+   "tracking_rms_mm": [
+    0.16307716804779887,
+    0.1631072482693515,
+    0.16299090481599635
+   ],
+   "tracking_max_mm": [
+    0.4491988863724013,
+    0.44988677607835753,
+    0.4500027035216576
+   ],
+   "seated_pull_n": [
+    6.633261264985529,
+    3.8262868650466846,
+    3.65237009729062
+   ],
+   "outcome": [
+    "success",
+    "success",
+    "success"
+   ]
+  },
+  "swap": "skipped: this swap binary has no --physics-dt option",
+  "insertion_converged": {
+   "peak_push_n": {
+    "ok": true,
+    "change_pct": 2.965329133756063,
+    "coarse_change_pct": 3.690936208057082
+   },
+   "insertion_time_s": {
+    "ok": true,
+    "change_pct": 0.042863266180897294,
+    "coarse_change_pct": 0.0
+   },
+   "final_position_error_mm": {
+    "ok": true,
+    "change_pct": 0.5051570068941229,
+    "coarse_change_pct": 0.002431432522733832
+   },
+   "final_side_load_n": {
+    "ok": true,
+    "change_pct": 0.16418858713371298,
+    "coarse_change_pct": 12.426698017962252
+   },
+   "misalignment_deg": {
+    "ok": true,
+    "change_pct": 5.296756030280461,
+    "coarse_change_pct": 2.395799495117179
+   },
+   "tracking_rms_mm": {
+    "ok": true,
+    "change_pct": 0.07138033467971257,
+    "coarse_change_pct": 0.018455153425022946
+   },
+   "tracking_max_mm": {
+    "ok": true,
+    "change_pct": 0.025761499296081375,
+    "coarse_change_pct": 0.15286346072432616
+   },
+   "seated_pull_n": {
+    "ok": true,
+    "change_pct": 4.761750948653277,
+    "coarse_change_pct": 76.8535040307415
+   }
+  }
+ }
+}

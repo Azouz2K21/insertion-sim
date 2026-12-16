@@ -39,7 +39,7 @@ BIAS_TOL = 1e-6
 ENERGY_TOL_PCT = 1.0
 ENERGY_TOL_RK4_PCT = 0.001
 ENERGY_S = 10.0
-ENERGY_NUDGE = 0.5  # rad/s, random per joint: about the arms' speeds in the swap (peak 1.1 rad/s)
+ENERGY_NUDGE = 0.5  # rad/s, random per joint; swap seed 1 peaks at 0.75 rad/s (arm A base and wrist 2)
 # (d) Rest: settle time, then over the rest of the window: drift, speed and support force limits.
 REST_S, SETTLE_S = 5.0, 0.5
 DRIFT_MM, SPEED_MM_S, FORCE_PCT, JITTER_PCT = 0.1, 1.0, 1.0, 2.0
@@ -402,14 +402,24 @@ SWAP_METRICS = ("sim_time_s", "peak_button_force_n", "peak_drone_contact_n", "ma
                 "release_gap_mm", "depleted_slot_error_mm", "lift_m")
 
 
-def converged(values, rel=0.05, abs_tol=None) -> dict:
-    """Whether the change from the middle to the finest step is small and smaller than from coarse to middle."""
-    v = [x for x in values if isinstance(x, (int, float))]
+# A metric has converged when halving the step from 0.25 to 0.125 ms changes it by at most 5 %, or by at most this
+# much for metrics that sit near zero (unit by suffix).
+CONVERGED_PCT = 5.0
+ABS_TOL = {"_mm": 0.02, "_deg": 0.02, "_n": 0.5, "_s": 0.01, "_m": 0.005}
+
+
+def abs_tol(metric) -> float:
+    return next((v for k, v in ABS_TOL.items() if metric.endswith(k)), 0.0)
+
+
+def converged(values, rel=CONVERGED_PCT / 100, abs_tol=0.0) -> dict:
+    """Whether the change from the middle to the finest step is small: within rel of the value or abs_tol."""
+    v = [x for x in values if isinstance(x, (int, float)) and not isinstance(x, bool)]
     if len(v) < 3:
         return {"ok": None, "change_pct": None}
     d1, d2 = abs(v[1] - v[0]), abs(v[2] - v[1])
     scale = max(abs(v[2]), 1e-9)
-    small = d2 <= (abs_tol if abs_tol is not None else 0.0) or d2 / scale <= rel
+    small = d2 <= abs_tol or d2 / scale <= rel
     return {"ok": bool(small), "change_pct": 100.0 * d2 / scale,
             "coarse_change_pct": 100.0 * d1 / scale}
 
@@ -429,8 +439,11 @@ def run_insertion(dts=CONVERGENCE_DT, seed=1, out=ROOT / "out" / "fidelity", por
 
 
 def swap_has_dt_option(binary) -> bool:
+    import swap_sweep
+
     try:
-        text = subprocess.run([str(binary), "--help"], capture_output=True, text=True, timeout=60).stdout
+        text = subprocess.run(swap_sweep.command(binary) + ["--help"], capture_output=True, text=True,
+                              timeout=60).stdout
     except OSError:
         return False
     return "--physics-dt" in text
@@ -457,7 +470,8 @@ def convergence(binary_dir=ROOT / "target" / "release", out=ROOT / "out" / "fide
     result["swap"] = swap if swap is not None else "skipped: this swap binary has no --physics-dt option"
     for cell in ("insertion", "swap"):
         if isinstance(result[cell], dict):
-            result[cell + "_converged"] = {k: converged(v) for k, v in result[cell].items() if k != "outcome"}
+            result[cell + "_converged"] = {k: converged(v, abs_tol=abs_tol(k)) for k, v in result[cell].items()
+                                           if k != "outcome"}
     return result
 
 
@@ -540,14 +554,20 @@ def plots(results, images: Path) -> list[Path]:
                 and all(isinstance(x, (int, float)) for x in conv[c][k])]
         cols = 4
         rows = math.ceil(len(keys) / cols)
-        fig, axes = plt.subplots(rows, cols, figsize=(4 * cols, 2.8 * rows), squeeze=False)
+        fig, axes = plt.subplots(rows, cols, figsize=(4 * cols, 2.9 * rows), squeeze=False)
         dts = [x * 1000 for x in conv["dt_s"]]
         for ax, (c, k) in zip(axes.flat, keys):
-            ax.plot(dts, conv[c][k], "-o", ms=4, color="#1f6feb")
+            v = np.array(conv[c][k], dtype=float)
+            ax.plot(dts, 100 * (v - v[-1]) / max(abs(v[-1]), 1e-9), "-o", ms=4, color="#1f6feb")
+            for y in (CONVERGED_PCT, -CONVERGED_PCT):
+                ax.axhline(y, color="red", lw=1.1)
             ax.set_xscale("log")
+            ax.set_xticks(dts, [f"{x:g}" for x in dts])
+            ax.minorticks_off()
             ax.invert_xaxis()
-            ax.set_title(f"{c}: {k}", fontsize=8)
+            ax.set_title(f"{c}: {k} ({v[-1]:.4g} at {dts[-1]:g} ms)", fontsize=8)
             ax.set_xlabel("physics step, ms", fontsize=8)
+            ax.set_ylabel("% from the finest step", fontsize=7)
             ax.tick_params(labelsize=7)
         for ax in list(axes.flat)[len(keys):]:
             ax.axis("off")

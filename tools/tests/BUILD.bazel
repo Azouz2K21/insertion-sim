@@ -8,7 +8,10 @@ load("@rules_python//python:defs.bzl", "py_test")
         src,
     ],
     args = ["$(rootpath %s)" % src],
-    data = glob(["*.py"]),
+    data = glob(["*.py"]) + [
+        "//:models",
+        "//:scenarios",
+    ],
     main = "pytest_main.py",
     tags = ["exclusive"] if src in ("test_run.py", "test_demo.py", "test_make_results.py") else [],
     deps = [

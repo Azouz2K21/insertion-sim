@@ -34,3 +34,30 @@ jobs:
           path: |
             out/**/*.html
             out/**/*.json
+
+  swap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: cargo build --release -p swap
+      - name: Battery swap sweep over 20 seeds, per-arm peaks included
+        run: |
+          status=0
+          python tools/swap_sweep.py --seeds 1-20 --jobs 4 --arms --out out/swap_sweep --markdown swap_sweep.md || status=$?
+          cat swap_sweep.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - name: Fidelity checks (bias torques, energy, contacts at rest)
+        if: always()
+        run: |
+          uv pip install --python .venv/bin/python -r tools/requirements-viz.txt
+          python tools/fidelity.py --out out/fidelity
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-swap
+          path: |
+            out/swap_sweep/sweep.json
+            out/swap_sweep/*/summary.json
+            out/fidelity/checks.json
