@@ -9,7 +9,8 @@ from pathlib import Path
 CHECKS = Path(__file__).resolve().parent.parent / "models" / "swap_checks.toml"
 STEPS = ("pick_drone", "carry_to_swap", "remove_battery", "place_depleted", "take_charged", "insert_battery",
          "move_to_pad", "takeoff")
-AT_MOST = ("peak_button_force_n", "peak_drone_contact_n", "arm_contacts", "drone_drops", "max_tracking_error_mm")
+AT_MOST = ("peak_button_force_n", "peak_drone_contact_n", "arm_contacts", "drone_drops", "max_tracking_error_mm",
+           "max_following_error_mrad")
 
 
 def steps_in_order(summary) -> tuple[bool, str]:

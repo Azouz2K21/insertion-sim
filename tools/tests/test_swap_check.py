@@ -16,6 +16,7 @@ CHECKS = {
     "release_gap_mm": {"limit": 5.0, "unit": "mm", **REASON},
     "lift_m": {"limit": 0.5, "unit": "m", **REASON},
     "max_tracking_error_mm": {"limit": 10.0, "unit": "mm", **REASON},
+    "max_following_error_mrad": {"limit": 10.0, "unit": "mrad", **REASON},
 }
 
 
@@ -23,7 +24,7 @@ def summary(**metrics):
     steps = [{"name": n, "start_s": 10.0 * i, "end_s": 10.0 * i + 9.0, "timeout_s": 20.0}
              for i, n in enumerate(swap_check.STEPS)]
     m = {"peak_button_force_n": 24.5, "peak_drone_contact_n": 54.7, "arm_contacts": 0, "drone_drops": 0,
-         "max_tracking_error_mm": 0.54, "release_gap_mm": 0.46, "lift_m": 1.0, "battery_in_drone": "battery_2",
+         "max_tracking_error_mm": 0.54, "max_following_error_mrad": 2.5, "release_gap_mm": 0.46, "lift_m": 1.0, "battery_in_drone": "battery_2",
          "battery_in_drone_latched": True, "depleted_slot_error_mm": 0.29, "depleted_in_rack": True}
     m.update(metrics)
     return {"seed": 1, "outcome": "done", "stop_reason": "", "steps": steps, "metrics": m, "hash": "abc123"}

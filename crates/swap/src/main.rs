@@ -31,6 +31,9 @@ struct Args {
     /// Change a setting of a batch run, e.g. --set speed_scale=1.5 (repeatable; clamped to its range).
     #[arg(long = "set", value_name = "NAME=VALUE")]
     set: Vec<String>,
+    /// Model fidelity, ideal or high (default: models/robot.toml, else high).
+    #[arg(long)]
+    fidelity: Option<swap::fidelity::Fidelity>,
 }
 
 /// Default settings with each NAME=VALUE applied; a clamped value is reported on stderr.
@@ -56,8 +59,18 @@ fn settings(pairs: &[String]) -> Result<Params, String> {
 
 fn main() -> ExitCode {
     let args = Args::parse();
+    let params = match settings(&args.set) {
+        Ok(p) => Params {
+            fidelity: args.fidelity,
+            ..p
+        },
+        Err(e) => {
+            eprintln!("swap: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     if args.live {
-        return match live(&args.models, args.seed, args.speed) {
+        return match live(&args.models, args.seed, args.speed, params) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("swap: {e}");
@@ -66,13 +79,6 @@ fn main() -> ExitCode {
         };
     }
     let jsonl = args.log_jsonl.as_deref();
-    let params = match settings(&args.set) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("swap: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
     match run(&args.models, args.seed, params, &args.out, jsonl) {
         Ok(o) => {
             print!("{}", o.summary);

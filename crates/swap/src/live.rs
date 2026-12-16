@@ -114,9 +114,9 @@ fn apply(s: &mut Swap, cmd: Command, speed: &mut f64, paused: &mut bool) -> bool
 }
 
 /// Run the cell live until stdout closes.
-pub fn live(models: &Path, seed: u64, speed: f64) -> Result<(), String> {
+pub fn live(models: &Path, seed: u64, speed: f64, params: Params) -> Result<(), String> {
     let limits = limits(models)?;
-    let mut s = Swap::new(models, seed, Params::default(), limits)?;
+    let mut s = Swap::new(models, seed, params, limits)?;
     let (tx, rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(s.params.speed_scale, 2.0);
         let cmd = command(r#"{"fault":"latch_stuck","on":true}"#).unwrap();
         apply(&mut s, cmd, &mut speed, &mut paused);
-        assert!(s.latch.iter().all(|l| l.stuck) && s.faults == vec![Fault::LatchStuck]);
+        assert!((0..2).all(|k| s.world.button_jammed(k)) && s.faults == vec![Fault::LatchStuck]);
         let texts: Vec<&str> = s.notes.iter().map(|n| n.text.as_str()).collect();
         assert!(texts[0].contains("clamped") && texts[1].contains("unknown setting nope"));
         assert!(texts[2].starts_with("fault latch_stuck on"));

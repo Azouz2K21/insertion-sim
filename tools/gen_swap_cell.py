@@ -1,6 +1,11 @@
-"""Writes models/swap_cell.xml: two UR10e arms, a quadcopter with a slide-in battery, a charging rack, stations.
+"""Writes models/swap_cell.xml and models/swap_cell_high.xml: two UR10e arms, a quadcopter with a slide-in battery,
+a charging rack, stations.
 
     python tools/gen_swap_cell.py
+
+swap_cell.xml is the ideal cell (welds hold grasps and the latch). swap_cell_high.xml is the physical one: friction-only
+grasps on rubber pads, a carry handle above the drone's centre of mass, the latch held by its tooth alone, charger
+contacts in the rack slots, no welds.
 
 Collision categories (contype bit; each geom's conaffinity is the set it collides with):
 environment 1, arm A 2, arm B 4, drone 16, batteries 32. Arms A and B collide with each other so a touch shows up as a
@@ -12,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "models" / "swap_cell.xml"
+OUT_HIGH = ROOT / "models" / "swap_cell_high.xml"
 
 ENV, ARM_A, ARM_B, DRONE, BAT = 1, 2, 4, 16, 32
 AFFINITY = {
@@ -36,6 +42,12 @@ TOOL_A_QUAT = "0.5 0.5 0.5 0.5"  # tool z along world x, fingers closing along w
 TOOL_B_QUAT = "0 0.707107 0.707107 0"  # tool z down, fingers closing along world y
 SLIDE = 'friction="0.2"'  # bay surfaces the battery slides on
 LATCH = 'friction="0.2" solref="0.001 1"'  # button tooth, pad and lip: low friction, stiff contact
+# Rubber finger pads (high): their friction rules every pad contact (priority), soft over a 1 mm layer.
+PAD_HIGH = 'friction="1.2" priority="1" solref="0.005 1" solimp="0.95 0.99 0.001 0.5 2"'
+FIN = (-0.04, 0.01), (-0.012, 0.012), (0.026, 0.105)  # carry handle above the drone's centre of mass (high)
+GRIP_HIGH = (-0.02, 0, 0.08)  # arm A's TCP on the carry handle: the pads' centre over the centre of mass (high)
+PAD_YAW_HIGH = 45.0  # drone yaw on the takeoff pad, deg (high): arm A reaches it with its wrist away from singular
+CHARGER_HIGH = (-0.035, -0.005)  # charger contact block along each slot, from the slot centre (high)
 
 
 def col(cat):
@@ -64,9 +76,10 @@ def slab(name, x, y, z, cat, rgba, extra=""):
     return box(name, (cx, cy, cz), (hx, hy, hz), cat, rgba, extra)
 
 
-def arm(p, cat):
+def arm(p, cat, high=False):
     """UR10e chain of models/cell.xml (link offsets of the DH in robot.toml) with a two-finger gripper."""
     c = col(cat)
+    pad = PAD_HIGH if high else 'friction="1.2"'
     return f"""
       <body name="{p}base" childclass="ur10e" quat="0 0 0 -1">
         <inertial pos="0 0 0" mass="4" diaginertia="0.0061063 0.0061063 0.01125"/>
@@ -126,12 +139,12 @@ def arm(p, cat):
                       <body name="{p}finger_l" pos="0 0 0.07">
                         <inertial pos="0.005 0 0.027" mass="0.1" diaginertia="5e-5 5e-5 2e-5"/>
                         <joint name="{p}finger_l" type="slide" axis="1 0 0" range="0 0.06" damping="1000" armature="0.05"/>
-                        <geom name="{p}pad_l" type="box" size="0.005 0.017 0.027" pos="0.005 0 0.027" {c} group="1" rgba="0.2 0.2 0.22 1" friction="1.2"/>
+                        <geom name="{p}pad_l" type="box" size="0.005 0.017 0.027" pos="0.005 0 0.027" {c} group="1" rgba="0.2 0.2 0.22 1" {pad}/>
                       </body>
                       <body name="{p}finger_r" pos="0 0 0.07">
                         <inertial pos="-0.005 0 0.027" mass="0.1" diaginertia="5e-5 5e-5 2e-5"/>
                         <joint name="{p}finger_r" type="slide" axis="-1 0 0" range="0 0.06" damping="1000" armature="0.05"/>
-                        <geom name="{p}pad_r" type="box" size="0.005 0.017 0.027" pos="-0.005 0 0.027" {c} group="1" rgba="0.2 0.2 0.22 1" friction="1.2"/>
+                        <geom name="{p}pad_r" type="box" size="0.005 0.017 0.027" pos="-0.005 0 0.027" {c} group="1" rgba="0.2 0.2 0.22 1" {pad}/>
                       </body>
                     </body>
                   </body>
@@ -143,7 +156,7 @@ def arm(p, cat):
       </body>"""
 
 
-def drone(pos):
+def drone(pos, high=False):
     """Generic X quadcopter; origin at the seated battery's centre, x towards the bay mouth (rear), z up."""
     hull, dark, accent = "0.22 0.23 0.25 1", "0.12 0.12 0.13 1", "0.95 0.5 0.1 1"
     g = [
@@ -157,8 +170,11 @@ def drone(pos):
         slab("notch_r", (0.013, 0.025), (-0.042, -0.012), (0.021, 0.026), DRONE, hull, LATCH),
         slab("lip", (0.025, 0.033), (-0.042, 0.042), (0.021, 0.026), DRONE, accent, LATCH),
         slab("bay_stop", (-0.12, -0.08), (-0.033, 0.033), (-0.024, 0.021), DRONE, dark, SLIDE),
-        slab("handle", (-0.22, -0.12), (-0.015, 0.015), (-0.015, 0.015), DRONE, accent),
     ]
+    if high:
+        g.append(slab("handle", *FIN, DRONE, accent, 'friction="1"'))
+    else:
+        g.append(slab("handle", (-0.22, -0.12), (-0.015, 0.015), (-0.015, 0.015), DRONE, accent))
     # Chamfer under the lip's outer edge, from 4.5 mm above the lip's underside down to it: the button rides it in.
     theta = math.atan2(0.0045, 0.007)
     half_len, half_t = math.hypot(0.007, 0.0045) / 2, 0.0012
@@ -187,27 +203,32 @@ def drone(pos):
     <body name="drone" pos="{v(*pos)}">
       <freejoint name="drone"/>
       <inertial pos="-0.03 0 0" mass="1.4" diaginertia="0.012 0.014 0.024"/>
-      <site name="drone_grip" pos="-0.2 0 0" quat="{TOOL_A_QUAT}" size="0.004" group="4"/>
+      <site name="drone_grip" pos="{v(*GRIP_HIGH) if high else '-0.2 0 0'}" quat="{TOOL_A_QUAT}" size="0.004" group="4"/>
       <site name="bay_seat" size="0.004" group="4"/>
         {body}
     </body>"""
 
 
-def battery(n, pos, stripe):
+
+def battery(n, pos, stripe, high=False):
     """Slide-in battery, 0.6 kg; a spring-loaded latch button (tooth, bridge, pad) on its top at the tail end."""
     t = BAT
+    lo, hi = CHARGER_HIGH
+    terminals = "".join(f"""
+      {box("", ((lo + hi) / 2, s * 0.008, -0.0199), ((hi - lo) / 2 - 0.002, 0.003, 0.0002), 0, "0.85 0.6 0.25 1")}"""
+                        for s in (1, -1)) if high else ""
     return f"""
     <body name="battery_{n}" pos="{v(*pos)}">
       <freejoint name="battery_{n}"/>
       <inertial pos="0 0 0" mass="0.6" diaginertia="0.00025 0.0014 0.0015"/>
       {box(f"battery_{n}", (0, 0, 0), (0.08, 0.032, 0.02), t, "0.16 0.17 0.19 1", 'friction="0.3"')}
       {box("", (0, 0, 0.0001), (0.06, 0.0322, 0.008), 0, stripe)}
-      {box(f"led_{n}", (0.0805, 0.02, 0.012), (0.0008, 0.005, 0.004), 0, "0.2 0.9 0.2 1")}
+      {box(f"led_{n}", (0.0805, 0.02, 0.012), (0.0008, 0.005, 0.004), 0, "0.2 0.9 0.2 1")}{terminals}
       <site name="bat{n}_press" pos="0.06 0 -0.003" quat="{TOOL_B_QUAT}" size="0.004" group="4"/>
       <site name="bat{n}_carry" pos="0.06 0 0.0045" quat="{TOOL_B_QUAT}" size="0.004" group="4"/>
       <body name="button_{n}">
         <inertial pos="0.04 0 0.02" mass="0.01" diaginertia="1e-6 1e-6 1e-6"/>
-        <joint name="button_{n}" type="slide" axis="0 0 1" range="-0.006 0" stiffness="1000" springref="0.004" damping="2" armature="0.2" solreflimit="0.001 1"/>
+        <joint name="button_{n}" type="slide" axis="0 0 1" range="-0.006 0" stiffness="1000" springref="0.004" damping="2" armature="{0 if high else 0.2}" solreflimit="0.001 1"/>
         <geom name="tooth_{n}" type="capsule" fromto="0.021 -0.008 0.0205 0.021 0.008 0.0205" size="0.003" {col(t)} rgba="0.95 0.8 0.1 1" {LATCH}/>
         {box(f"tooth_face_{n}", (0.0225, 0, 0.01725), (0.0015, 0.008, 0.00525), t, "0.95 0.8 0.1 1", LATCH)}
         {box("", (0.035, 0, 0.0175), (0.011, 0.006, 0.0015), 0, "0.95 0.8 0.1 1")}
@@ -216,7 +237,7 @@ def battery(n, pos, stripe):
     </body>"""
 
 
-def stations():
+def stations(high=False):
     """Plinths, arrival stand, takeoff pad and the two-slot charging rack (static)."""
     grey, light = "0.55 0.57 0.6 1", "0.78 0.8 0.83 1"
     g = []
@@ -241,7 +262,17 @@ def stations():
     g.append(slab("rack", (sx - 0.12, sx - 0.0), (min(ys) - 0.08, max(ys) + 0.08), (0, floor_z - 0.04), ENV, grey))
     for i, (x, y, z) in enumerate(SLOTS, 1):
         bottom = z - 0.02
-        g.append(slab(f"cradle_{i}", (x - 0.07, x + 0.025), (y - 0.025, y + 0.025), (bottom - 0.04, bottom), ENV, light))
+        if high:
+            # The battery rests on three blocks; the middle one carries the charger contacts.
+            lo, hi = x + CHARGER_HIGH[0], x + CHARGER_HIGH[1]
+            g.append(slab("", (x - 0.07, x + 0.025), (y - 0.025, y + 0.025), (bottom - 0.04, bottom - 0.004), ENV, light))
+            g.append(slab(f"cradle_{i}", (x - 0.07, lo), (y - 0.025, y + 0.025), (bottom - 0.004, bottom), ENV, light))
+            g.append(slab(f"charger_contact_{i}", (lo, hi), (y - 0.025, y + 0.025), (bottom - 0.004, bottom), ENV,
+                          "0.85 0.6 0.25 1"))
+            g.append(slab("", (hi, x + 0.025), (y - 0.025, y + 0.025), (bottom - 0.004, bottom), ENV, light))
+        else:
+            g.append(slab(f"cradle_{i}", (x - 0.07, x + 0.025), (y - 0.025, y + 0.025), (bottom - 0.04, bottom), ENV,
+                          light))
         for s in (1, -1):
             g.append(slab("", (x - 0.07, x + 0.025), (y + s * 0.034, y + s * 0.040), (bottom, bottom + 0.01), ENV, light))
         g.append(slab(f"charger_{i}", (x - 0.09, x - 0.082), (y - 0.03, y + 0.03), (bottom - 0.04, bottom + 0.03), ENV,
@@ -253,23 +284,36 @@ def site(name, pos, quat="1 0 0 0"):
     return f'<site name="{name}" pos="{v(*pos)}" quat="{quat}" size="0.01" group="4"/>'
 
 
-def xml():
+def yaw_quat(deg):
+    h = math.radians(deg) / 2
+    return v(math.cos(h), 0, 0, math.sin(h))
+
+
+def xml(high=False):
     sites = [
         site("home_a", HOME_A, TOOL_A_QUAT),
         site("home_b", HOME_B, TOOL_B_QUAT),
         site("swap_drone", SWAP),
-        site("pad_drone", PAD),
+        site("pad_drone", PAD, yaw_quat(PAD_YAW_HIGH)) if high else site("pad_drone", PAD),
         site("slot_1", SLOTS[0]),
         site("slot_2", SLOTS[1]),
     ]
+    holds = ("Friction alone holds a gripped object; the button's tooth in the bay's notch holds a latched battery; "
+             "no welds." if high else "Welds grasp_* hold a gripped object; latch_* hold a latched battery.")
+    # Elliptic cones with impratio 10 keep friction stiff against the normal force. MuJoCo's friction acts on
+    # velocities through a soft constraint, so a held object creeps; the noslip pass solves friction again without the
+    # softness, to a tight tolerance (the default 1e-6 stops early), so a grip below its limit does not slide.
+    option = ('impratio="10" integrator="implicitfast" cone="elliptic" noslip_iterations="20" '
+              'noslip_tolerance="1e-12"' if high
+              else 'impratio="10" integrator="implicitfast" cone="elliptic"')
     return f"""<!-- Generated by tools/gen_swap_cell.py; edit that file, not this one.
      Battery swap cell: arm A (holder) and arm B (swapper), UR10e chains of models/cell.xml with two-finger grippers;
      a generic X quadcopter with a slide-in battery and a spring-loaded latch button; a two-slot charging rack;
-     the arrival stand and the takeoff pad. Welds grasp_* hold a gripped object; latch_* hold a latched battery. -->
+     the arrival stand and the takeoff pad. {holds} -->
 <mujoco model="swap_cell">
   <compiler angle="radian" meshdir="ur10e/assets" autolimits="true"/>
 
-  <option timestep="0.0005" impratio="10" integrator="implicitfast" cone="elliptic"/>
+  <option timestep="0.0005" {option}/>
 
   <visual>
     <headlight diffuse="0.5 0.5 0.5" ambient="0.35 0.35 0.35"/>
@@ -319,17 +363,21 @@ def xml():
   <worldbody>
     <light pos="1 -1 3" dir="-0.3 0.3 -1" diffuse="0.6 0.6 0.6" directional="true" castshadow="false"/>
     <geom name="floor" type="plane" size="4 4 0.05" material="floor" {col(ENV)}/>
-    {stations()}
+    {stations(high)}
     {chr(10).join("    " + s for s in sites).strip()}
-    <body name="a_mount" pos="{v(*BASE_A)}">{arm("a_", ARM_A)}
+    <body name="a_mount" pos="{v(*BASE_A)}">{arm("a_", ARM_A, high)}
     </body>
-    <body name="b_mount" pos="{v(*BASE_B)}">{arm("b_", ARM_B)}
+    <body name="b_mount" pos="{v(*BASE_B)}">{arm("b_", ARM_B, high)}
     </body>
-    {drone(ARRIVAL).strip()}
-    {battery(1, ARRIVAL, "0.2 0.45 0.9 1").strip()}
-    {battery(2, SLOTS[1], "0.95 0.55 0.1 1").strip()}
+    {drone(ARRIVAL, high).strip()}
+    {battery(1, ARRIVAL, "0.2 0.45 0.9 1", high).strip()}
+    {battery(2, SLOTS[1], "0.95 0.55 0.1 1", high).strip()}
   </worldbody>
+{"" if high else EQUALITY}</mujoco>
+"""
 
+
+EQUALITY = """
   <equality>
     <weld name="grasp_a" body1="a_tool" body2="drone" active="false"/>
     <weld name="grasp_b1" body1="b_tool" body2="battery_1" active="false"/>
@@ -337,13 +385,13 @@ def xml():
     <weld name="latch_1" body1="drone" body2="battery_1"/>
     <weld name="latch_2" body1="drone" body2="battery_2" active="false"/>
   </equality>
-</mujoco>
 """
 
 
 def main() -> None:
-    OUT.write_text(xml(), newline="\n")
-    print("wrote", OUT)
+    for out, high in ((OUT, False), (OUT_HIGH, True)):
+        out.write_text(xml(high), newline="\n")
+        print("wrote", out)
 
 
 if __name__ == "__main__":
