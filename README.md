@@ -95,7 +95,7 @@ Fault detection, from fault start to the first SafeStop command. 0 ms means caug
 | ft_bias | 12 ms | 12 ms | 12 ms | stop (injected before contact) |
 | stuck_joint | 22 ms | 38 ms | 60 ms | stop, back out until unloaded, hold still (arm impaired) |
 | torque_limit | 50 ms | 50 ms | 50 ms | stop, back out until unloaded, hold still (arm impaired) |
-| jam (debris) | timeout at 6.0 s | | | pull the plug out riding the socket, then stand clear |
+| jam (debris) | timeout at 6.0 s | | | pull the plug out riding the socket, stop clear of the mouth |
 
 **Speed.**
 
@@ -114,10 +114,10 @@ Every scenario runs twice in CI, on Linux and on Windows. On each platform the t
 
 **Across platforms the hashes differ, as expected:** the compiler and the libm math functions differ in the last bits. So the CI job `cross-platform` compares the Linux and Windows runs with `python tools/xplat.py <linux-out> <windows-out>`:
 - outcome, final controller state and fault must be equal;
-- each metric must agree within an absolute tolerance written in `tools/xplat.py`: push 0.1 N, insertion time 0.002 s (one control period), final position error and tracking 0.01 mm, misalignment 0.001°;
+- each metric must agree within an absolute tolerance written in `tools/xplat.py`: push and seated pull 0.1 N, insertion time 0.002 s (one control period), final position error and tracking 0.01 mm, misalignment 0.001°, side load 0.4 N;
 - a metric without a tolerance fails the comparison.
 
-Over the ten smoke scenarios the largest measured differences are 1.4e-9 N push, 0 s insertion time, 1e-5 mm final position error, 1.2e-6° misalignment and 4e-11 mm tracking (CI run 49681741732).
+Over the ten smoke scenarios the largest measured differences are 1.4e-9 N push, 0 s insertion time, 1e-5 mm final position error, 1.2e-6° misalignment, 4e-11 mm tracking and 1.2e-4 N side load (CI run 49683752047).
 
 Local check: `python tools/run.py scenarios/*.toml scenarios/regressions/*.toml --twice --jobs 4` matches 10 of 10.
 
@@ -178,7 +178,7 @@ The "field log" holds only what a robot records, `/bus/command` and `/bus/sensor
 
 ## CI
 
-- **On every push** (`.github/workflows/ci.yml`):
+- **On every push** (`.github/workflows/ci.yml`), about 2.5 minutes in all (run 49683752047):
   - `lint`: `cargo fmt --check`, `cargo clippy -D warnings`.
   - `test` (Linux): `cargo test`, the Python tests, then the smoke suite: every scenario twice with the hash compared and the criteria checked. The table goes to the job summary and the HTML report is an artifact.
   - `windows`: the same smoke suite on Windows.
