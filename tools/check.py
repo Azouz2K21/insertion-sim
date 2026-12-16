@@ -14,7 +14,7 @@ import runlog
 SEATED_TOLERANCE_MM = 0.5  # seated: insertion depth within this of the seat depth
 REST_SPEED_RAD_S = 0.01  # at rest: every joint slower than this
 RIDE_SPEED_M_S = 0.002  # or in the socket and slower than this relative to it: under half the 5 mm/s back-out
-RIDE_WINDOW_S = 0.1  # relative speed over the last this long
+RIDE_WINDOW_S = 0.5  # net motion over the last this long: tracking jitter of a tenth of a millimetre is not moving
 ABORT_FORCE_N = 5.0  # safe abort: axial force under this at the end
 LIMITS = {
     "max_push_n": "peak_push_n",
