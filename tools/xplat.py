@@ -10,6 +10,7 @@ TOLERANCES = {
     "peak_push_n": 0.1,  # measured 1.3e-8 N apart; under 0.1 % of the 136 N push limit
     "insertion_time_s": 0.002,  # one control period: the seat may be detected one cycle apart; measured 0 s
     "final_position_error_mm": 0.01,  # measured 4.6e-5 mm apart; 2 % of the 0.5 mm limit
+    "final_side_load_n": 0.4,  # 1 % of the 40 N limit; not yet measured across platforms
     "misalignment_deg": 0.001,  # measured 1.2e-6 deg apart; 0.1 % of the 1 deg limit
     "tracking_rms_mm": 0.01,  # measured 1.3e-6 mm apart; 1 % of the 1 mm limit
     "tracking_max_mm": 0.01,  # measured 1.7e-6 mm apart; 0.5 % of the 2 mm limit

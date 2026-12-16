@@ -16,6 +16,7 @@ REST_SPEED_RAD_S = 0.01  # at rest: every joint slower than this
 RIDE_SPEED_M_S = 0.002  # or in the socket and slower than this relative to it: under half the 5 mm/s back-out
 RIDE_WINDOW_S = 0.5  # net motion over the last this long: tracking jitter of a tenth of a millimetre is not moving
 ABORT_FORCE_N = 5.0  # safe abort: axial force under this at the end
+FINAL_S = 0.1  # final side load: mean over the end of the run
 LIMITS = {
     "max_push_n": "peak_push_n",
     "max_insert_time_s": "insertion_time_s",
@@ -25,6 +26,7 @@ LIMITS = {
     "max_tracking_max_mm": "tracking_max_mm",
     "max_seated_pull_n": "seated_pull_n",
 }
+REST_LIMITS = {"max_final_side_load_n": "final_side_load_n"}  # apart from LIMITS, which the report pages label and plot
 ABORT_LIMITS = ("max_push_n",)  # the only limits that apply to a safe_abort scenario
 
 
@@ -97,10 +99,12 @@ def evaluate(records, criteria) -> dict:
     tracking = [lateral_m(t) * 1000 for t in truths if state(t.sim_time_ns) in ("Align", "Insert")]
     pulls = [t.axial_force_n for t in truths if seated(t)]  # negative axial force: the plug pulled out of the seat
     last = truths[-1]
+    end = [t.lateral_force_n for t in truths if t.sim_time_ns >= last.sim_time_ns - FINAL_S * 1e9]
     metrics = {
         "peak_push_n": max(t.axial_force_n for t in truths),
         "insertion_time_s": (seated_at - insert_start) / 1e9 if seated_at is not None else None,
         "final_position_error_mm": math.hypot(last.insertion_depth_m - run.seat_depth_m, lateral_m(last)) * 1000,
+        "final_side_load_n": sum(end) / len(end),
         "misalignment_deg": misalignment_deg(last),
         "tracking_rms_mm": math.sqrt(sum(e * e for e in tracking) / len(tracking)) if tracking else None,
         "tracking_max_mm": max(tracking) if tracking else None,
@@ -118,7 +122,7 @@ def evaluate(records, criteria) -> dict:
     else:
         outcome = "failure"
     checks = {"outcome": outcome == criteria.get("outcome", "success")}
-    for key, metric in LIMITS.items():
+    for key, metric in {**LIMITS, **REST_LIMITS}.items():
         if key in criteria and (outcome != "safe_abort" or key in ABORT_LIMITS):
             checks[key] = metrics[metric] is not None and metrics[metric] <= criteria[key]
     return {"outcome": outcome, "final_state": final.state, "fault": final.fault, "metrics": metrics,

@@ -8,7 +8,7 @@ import synth
 
 CRITERIA = {"outcome": "success", "expected_fault": "", "max_push_n": 136.0, "max_insert_time_s": 7.5,
             "max_final_position_error_mm": 0.5, "max_misalignment_deg": 1.0, "max_tracking_rms_mm": 1.0,
-            "max_tracking_max_mm": 2.0, "max_seated_pull_n": 15.0}
+            "max_tracking_max_mm": 2.0, "max_seated_pull_n": 15.0, "max_final_side_load_n": 40.0}
 ABORT = {**CRITERIA, "outcome": "safe_abort", "expected_fault": "encoder_dropout"}
 
 
@@ -37,6 +37,16 @@ def test_each_limit_fails_its_check(tmp_path):
     failed = {k for k, ok in result["checks"].items() if not ok}
     assert failed == {"max_push_n", "max_final_position_error_mm", "max_misalignment_deg", "max_tracking_rms_mm",
                       "max_tracking_max_mm"}
+
+
+def test_payload_left_pressed_into_the_rails_fails(tmp_path):
+    def pressed(seq, truth):
+        truth.lateral_force_n = 60.0 if seq * synth.PERIOD_S > 7.8 else 150.0
+
+    result = run(tmp_path, edit=pressed)
+    assert result["metrics"]["final_side_load_n"] == pytest.approx(60.0)
+    assert result["outcome"] == "success" and not result["passed"]
+    assert {k for k, ok in result["checks"].items() if not ok} == {"max_final_side_load_n"}
 
 
 def test_safe_abort_with_the_expected_fault(tmp_path):

@@ -28,6 +28,7 @@ LABELS = {
     "max_misalignment_deg": "Misalignment (deg)",
     "max_tracking_rms_mm": "Tracking error RMS (mm)",
     "max_tracking_max_mm": "Tracking error max (mm)",
+    "max_seated_pull_n": "Seated pull (N)",
 }
 STYLE = """
 body{font:15px/1.45 system-ui,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2328;background:#f6f8fa;margin:0}

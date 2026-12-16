@@ -31,6 +31,7 @@ Each found by running the robot against the real sim (`python tools/run.py scena
 - Symptom: 40 N rail loads and the plug locked 0.3 mm off the seat.
 - Cause: stiff position control against rails with zero clearance: every tracking error became a contact force and friction.
 - Fix: in the socket the arm gives way to contact forces at 0.2 mm/s per newton (across the axis in Insert, all of it in Done).
+- Regression: `scenarios/regressions/rail_jam.toml`, made from a robot log of the controller before this fix (`docs/repro-loop.md`).
 
 ## 7. Robot exited while still backing out
 - Symptom: a safe stop in a soft jam ended with the plug still pressed.

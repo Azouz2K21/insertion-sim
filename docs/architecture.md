@@ -87,6 +87,7 @@ Computed by `tools/check.py` from `/truth` and the controller status in `/bus/co
 - peak push (N): largest axial contact force
 - insertion time (s): from entering `Insert` to seated
 - final position error (mm): distance between the plug tip and the socket seat point at the end of the run
+- final side load (N): contact force across the socket axis on the payload, mean over the last 0.1 s
 - angular misalignment (deg): angle between the plug axis and the socket axis at the end
 - tracking error (mm): RMS and maximum lateral distance between the plug axis and the moving socket axis during `Align` and `Insert`
 
