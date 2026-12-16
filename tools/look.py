@@ -5,6 +5,7 @@ materials and two-blade propellers. Physics never sees it: it changes a copy of 
     model, data = look.load(path, 1280, 720, preset="live")   lighter shadows for the dashboard's live view
     renderer = look.renderer(model, 1080, 1920)               mujoco.Renderer with the look's fog turned on
     look.spin(model, phase, level)                            turns the propellers (level 0 stopped, 1 full speed)
+    frame = look.grade(renderer.render())                     a camera-like finish (contrast, warmth, vignette)
 
 Everything added is visual: geoms with contype and conaffinity 0 on existing bodies, lights, textures and materials
 made here with numpy, no joints or bodies, so qpos and the body list stay those of the XML. Textures are procedural.
@@ -16,7 +17,7 @@ import numpy as np
 
 # shadow map size, MSAA samples and how many key lights cast the (soft-edged) shadow, per preset: full for videos and
 # stills, replay for the GIF (one shadow keeps it under 2 MB), live for the dashboard's stream
-PRESETS = {"full": (8192, 8, 3), "replay": (8192, 8, 1), "live": (2048, 4, 1)}
+PRESETS = {"full": (8192, 8, 5), "replay": (8192, 8, 1), "live": (2048, 4, 1)}
 SKY_TOP, SKY_HORIZON = (0.80, 0.83, 0.87), (0.93, 0.94, 0.95)
 FENCE = (-1.9, 3.8, -3.4, 3.2)  # x0, x1, y0, y1 of the safety fence (m)
 ZONE = (-0.55, 2.4, -1.25, 1.25)
@@ -94,6 +95,15 @@ def mesh_panel(n: int = 256, pitch: int = 16) -> np.ndarray:
     out = np.zeros((n, n, 4), np.uint8)
     out[..., :3] = 70
     out[..., 3] = np.where(wire, 255, 0)
+    return out
+
+
+def contact(n: int = 128, soft: float = 0.45) -> np.ndarray:
+    """A soft contact shadow for under a stand (RGBA): dark in the middle, fading out towards the edges."""
+    y, x = (np.mgrid[0:n, 0:n] + 0.5) / n * 2 - 1
+    r = np.clip((1 - (np.abs(x) ** 3 + np.abs(y) ** 3) ** (1 / 3)) / soft, 0, 1)
+    out = np.zeros((n, n, 4), np.uint8)
+    out[..., 3] = (255 * 0.36 * r ** 1.5).astype(np.uint8)
     return out
 
 
@@ -205,6 +215,7 @@ def _materials(s: _Spec) -> dict:
     s.texture("look_rubber", rubber())
     s.texture("look_mesh", mesh_panel())
     s.texture("look_cladding", cladding())
+    s.texture("look_contact", contact())
     s.texture("look_windows", windows())
     return {
         "floor": s.material("look_floor", (0.78, 0.79, 0.80, 1), "look_concrete", (1 / 3, 1 / 3), specular=0.3,
@@ -232,6 +243,8 @@ def _materials(s: _Spec) -> dict:
         "glow_blue": s.material("look_glow_blue", (0.25, 0.55, 1.0, 1), emission=0.6, specular=0.5, shininess=0.8),
         "glow_green": s.material("look_glow_green", (0.2, 0.95, 0.35, 1), emission=0.8),
         "glow_red": s.material("look_glow_red", (1.0, 0.18, 0.12, 1), emission=0.8),
+        "contact": s.material("look_contact", (1, 1, 1, 0.99), "look_contact", (1, 1), uniform=False, specular=0.0,
+                              shininess=0.0),
         "dado": s.material("look_dado", (0.40, 0.44, 0.47, 1), "look_powder", (1, 1), specular=0.15, shininess=0.2,
                            emission=0.2),
         "cladding": s.material("look_cladding", (0.86, 0.87, 0.88, 1), "look_cladding", (1, 1), specular=0.1,
@@ -365,6 +378,7 @@ def _rack(spec, mj, m: dict) -> None:
     (x, y, z), (hx, hy, hz) = rack.pos, rack.size
     body = rack.parent
     _box(body, m["steel"], (x, y, 0.035), (hx + 0.003, hy + 0.003, 0.035), rgba=(0.16, 0.17, 0.18, 1), mj=mj)
+    _contact(body, m, x, y, hx + 0.14, hy + 0.14, mj)
     _box(body, m["alu"], (x, y, z + hz + 0.003), (hx + 0.004, hy + 0.004, 0.003), mj=mj)
     for side in (1, -1):
         for k in range(6):
@@ -376,6 +390,11 @@ def _rack(spec, mj, m: dict) -> None:
                  shadow=False, mj=mj)
 
 
+def _contact(body, m: dict, x: float, y: float, hx: float, hy: float, mj) -> None:
+    """A soft dark patch on the floor round the foot of a stand, for the ambient occlusion the renderer lacks."""
+    _box(body, m["contact"], (x, y, 0.0004), (hx, hy, 0.0003), shadow=False, mj=mj)
+
+
 def _base_plate(g, mj, m: dict) -> None:
     """A steel plate bolted to the floor under a stand that stands on it."""
     box = g.type == mj.mjtGeom.mjGEOM_BOX
@@ -384,6 +403,7 @@ def _base_plate(g, mj, m: dict) -> None:
         return
     half = max(g.size[0], g.size[1] if box else g.size[0]) + 0.05
     body = g.parent
+    _contact(body, m, g.pos[0], g.pos[1], half + 0.12, half + 0.12, mj)
     _box(body, m["steel"], (g.pos[0], g.pos[1], 0.006), (half, half, 0.006), rgba=(0.22, 0.23, 0.25, 1), mj=mj)
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -527,6 +547,23 @@ def renderer(model, height: int, width: int):
     if scene is not None:
         scene.flags[mujoco.mjtRndFlag.mjRND_FOG] = 1
     return r
+
+
+_VIGNETTES = {}
+
+
+def grade(rgb: np.ndarray, contrast: float = 0.15, vignette: float = 0.22) -> np.ndarray:
+    """A camera-like finish for a rendered frame: a gentle S-curve, a touch of warmth and a soft vignette."""
+    v = np.arange(256) / 255.0
+    curve = v - contrast * np.sin(2 * np.pi * v) / (2 * np.pi)
+    lut = np.clip(np.stack([curve * 1.012, curve, curve * 0.985], axis=1), 0, 1) * 255
+    h, w = rgb.shape[:2]
+    if (h, w) not in _VIGNETTES:
+        y, x = np.mgrid[0:h, 0:w]
+        r = np.hypot((x - w / 2) / (w / 2), (y - h / 2) / (h / 2)) / np.sqrt(2)
+        _VIGNETTES[(h, w)] = (1 - vignette * r ** 2.2).astype(np.float32)[..., None]
+    out = np.stack([lut[rgb[..., k], k] for k in range(3)], axis=-1).astype(np.float32)
+    return (out * _VIGNETTES[(h, w)] + 0.5).astype(np.uint8)
 
 
 def spin(model, phase: float, level: float) -> None:

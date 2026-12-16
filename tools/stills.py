@@ -31,7 +31,7 @@ class View:
         camera.lookat[:], camera.distance, camera.azimuth, camera.elevation = lookat, distance, azimuth, elevation
         with look.renderer(model, height, width) as renderer:
             renderer.update_scene(data, camera=camera)
-            self.image = renderer.render()
+            self.image = look.grade(renderer.render())
             gl = renderer.scene.camera[0]
         self.pos, self.forward, self.up = np.array(gl.pos), np.array(gl.forward), np.array(gl.up)
         self.right = np.cross(self.forward, self.up)

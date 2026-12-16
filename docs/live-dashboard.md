@@ -85,10 +85,10 @@ python tools/swap_replay.py out/swap/1/run.jsonl   # only the replay of a log
 
 Every view (the dashboard's stream, the replay, the video, `tools/stills.py`) draws the cell through `tools/look.py`, a render-only layer: it loads the model XML with `MjSpec`, adds lights, textures, materials and visual geoms (`contype` and `conaffinity` 0, on existing bodies, no joints, no mass), and compiles a copy used only for drawing. The Rust binary loads the XML itself, so the physics and the run hashes do not change; the body list and the qpos layout are the same in both models, which `tools/tests/test_look.py` checks.
 
-- Lights: a key spot light split into three shadow casters a little apart, so shadow edges are soft in three steps; a top, a fill and a cool rim light without shadows; almost no headlight. 8192 shadow maps and 8x multisampling.
-- Scene: polished concrete floor with saw-cut joints, hazard tape round the arms' reach, a welded mesh fence, a hall with cladding, windows and steel columns, distance fog and horizon haze.
+- Lights: a key spot light split into five shadow casters a little apart, so shadow edges soften in five steps; a top, a fill and a cool rim light without shadows; almost no headlight. 8192 shadow maps and 8x multisampling.
+- Scene: polished concrete floor with saw-cut joints, soft contact shadows round the feet of the stands (there is no ambient occlusion), hazard tape round the arms' reach, a welded mesh fence, a hall with cladding, windows and steel columns, distance fog and horizon haze.
 - Materials: powder-coated plinths and rack (vents, status lights, an aluminium top), brushed aluminium stand tops, rubber pad and finger pads, battery labels, a carbon-weave drone frame, motor bells and two-blade propellers. During takeoff the blades turn and a blur disc fades in (the model's blade poses are moved per frame; physics never sees them).
-- Textures are made in the code with numpy and Pillow (no image files).
+- Textures are made in the code with numpy and Pillow (no image files). The video and the stills get a gentle contrast curve and a vignette in numpy after rendering.
 - Presets: `full` for the video and stills, `replay` (one shadow) for the GIF, `live` (2048 shadow map, one shadow, 4x multisampling) for the stream. The stream reached its frame-rate cap before and after the change (about 17.5 fps at the default 18, 57 at `--fps 60`) on an RTX 3070.
 
 Limits of MuJoCo's OpenGL renderer: shadow maps are hard-edged (the soft edge comes from the split key light), there is no global illumination or ambient occlusion, and a reflective floor mirrored the fence and walls almost at full strength even at a reflectance of 0.005, so the floor is matte with a specular sheen.

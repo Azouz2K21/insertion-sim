@@ -158,7 +158,7 @@ def render(log: Path, out: Path = OUT, stills=None, width: int = W, height: int 
             cam.distance, cam.azimuth, cam.elevation = cur[3], cur[4], cur[5]
             r.update_scene(data, cam)
             note = next((n for a, b, n in notes if a <= s["t"] <= b), "")
-            img = overlay(r.render(), s, note)
+            img = overlay(look.grade(r.render()), s, note)
             if plan is not None:
                 path = out.parent / f"{out.stem}_{plan.pop(0):05.1f}.png"
                 Image.fromarray(img).save(path)
