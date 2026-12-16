@@ -28,7 +28,6 @@ crate.from_cargo(
         "//crates/proto:Cargo.toml",
         "//crates/robot:Cargo.toml",
         "//crates/sim:Cargo.toml",
-        "//crates/swap:Cargo.toml",
     ],
     supported_platform_triples = ["x86_64-unknown-linux-gnu"],
 )
