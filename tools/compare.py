@@ -41,24 +41,24 @@ def signals(path) -> dict:
 
 
 def numbers(s) -> dict:
-    """Timing, peak and end forces and the final depth of one run."""
+    """Timing, peak and end forces and the deepest point of one run."""
     t, end = s["t"], s["t"] >= s["t"][-1] - END_S
     inside = np.array([state in ("Insert", "Done") for state in s["state"]])
     first = {state: t[s["state"].index(state)] for state in ("Insert", "Done") if state in s["state"]}
     return {"insert_s": first["Insert"], "done_s": first.get("Done", math.nan), "end_s": t[-1],
             "end_state": s["state"][-1] + (f" ({s['fault']})" if s["fault"] else ""),
             "peak_push_n": s["push"][inside].max(), "peak_side_n": s["side"][inside].max(),
-            "end_side_n": s["side"][end].mean(), "end_depth_mm": s["depth"][end].mean() * 1000}
+            "end_side_n": s["side"][end].mean(), "deepest_mm": s["depth"][inside].max() * 1000}
 
 
 def table(runs) -> str:
     """Markdown table of the numbers of each (label, numbers) run."""
     lines = ["| Run | Insert (s) | Done (s) | End (s) | End state | Peak push (N) | Peak side load (N) | "
-             "End side load (N) | End depth (mm) |", "|---|---|---|---|---|---|---|---|---|"]
+             "End side load (N) | Deepest (mm) |", "|---|---|---|---|---|---|---|---|---|"]
     for label, n in runs:
         lines.append(f"| {label} | {n['insert_s']:.2f} | {n['done_s']:.2f} | {n['end_s']:.2f} | {n['end_state']} | "
                      f"{n['peak_push_n']:.0f} | {n['peak_side_n']:.0f} | {n['end_side_n']:.0f} | "
-                     f"{n['end_depth_mm']:.2f} |")
+                     f"{n['deepest_mm']:.2f} |")
     return "\n".join(lines) + "\n"
 
 

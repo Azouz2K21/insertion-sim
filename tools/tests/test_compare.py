@@ -18,7 +18,7 @@ def test_numbers_from_the_bus_channels(run):
     assert n["end_s"] == pytest.approx(8.0) and n["end_state"] == "Done"
     assert n["peak_push_n"] == pytest.approx(80.0, abs=2.5)
     assert n["peak_side_n"] < 3.0 and n["end_side_n"] < 1.5
-    assert n["end_depth_mm"] == pytest.approx(synth.SEAT_DEPTH_M * 1000, abs=0.5)
+    assert n["deepest_mm"] == pytest.approx(synth.SEAT_DEPTH_M * 1000, abs=1.0)  # a maximum over 0.2 mm tracker noise
 
 
 def test_abort_names_the_fault(tmp_path):

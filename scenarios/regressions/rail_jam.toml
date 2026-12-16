@@ -1,0 +1,56 @@
+name = "rail_jam"
+description = "Reproduces rail_jam.mcap from its sensor log"
+seed = 1
+duration_s = 21.0
+physics_dt_s = 0.0005
+control_period_s = 0.002
+faults = []
+
+[start]
+joint_positions_rad = [2.008209, -1.742566, -0.885113, 2.627679, -2.704174, 3.141599]
+
+[socket]
+position_m = [-0.802291, 0.621153, 0.846922]
+rpy_deg = [-90.0, 0.0, 89.444173]
+
+[[socket.motion]]
+axis = [2.1e-05, 0.002196, 0.999998]
+amplitude_mm = 1.941574
+frequency_hz = 0.245723
+phase_deg = 251.634579
+
+[[socket.motion]]
+axis = [-0.000279, -0.028803, 0.999585]
+amplitude_mm = 0.495867
+frequency_hz = 1.198216
+phase_deg = 338.769506
+
+[[socket.motion]]
+axis = [0.000746, 0.076877, 0.99704]
+amplitude_mm = 0.150226
+frequency_hz = 0.309428
+phase_deg = 128.788784
+
+[randomize]
+rail_friction = [0.4, 0.4]
+# assumed: a log cannot show the rail friction
+
+[devices]
+encoder_noise_counts = 1.210538
+ft_noise_n = 0.575676
+ft_latency_periods = 1
+tracker_noise_mm = 0.199803
+tracker_rate_hz = 100.0
+tracker_latency_periods = 5
+
+[criteria]
+outcome = "success"
+expected_fault = ""
+max_push_n = 136.0
+max_insert_time_s = 7.5
+max_final_position_error_mm = 0.5
+max_final_side_load_n = 40.0
+max_misalignment_deg = 1.0
+max_tracking_rms_mm = 1.0
+max_tracking_max_mm = 2.0
+max_seated_pull_n = 15.0

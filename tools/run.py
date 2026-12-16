@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class PortPool:
     """Hands out ports in 8300-8399 that nothing else is bound to."""
 
-    def __init__(self):
-        self.ports = list(range(8300, 8400))
+    def __init__(self, first=8300):
+        self.ports = list(range(max(first, 8300), 8400))
         self.used = set()
         self.lock = threading.Lock()
 
@@ -150,13 +150,15 @@ def main(argv=None) -> int:
     parser.add_argument("--out", type=Path, default=ROOT / "out")
     parser.add_argument("--timeout", type=float, default=600.0, help="wall seconds per process")
     parser.add_argument("--markdown", type=Path, help="append the results table to this file")
+    parser.add_argument("--first-port", type=int, default=8300,
+                        help="lowest port to use, so runs from several worktrees can share 8300-8399")
     args = parser.parse_args(argv)
     jobs = []
     for scenario in args.scenarios:
         with open(scenario, "rb") as f:
             base = tomllib.load(f).get("seed", 0)
         jobs += [(scenario, base + i) for i in range(args.seeds)]
-    pool = PortPool()
+    pool = PortPool(args.first_port)
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
         summaries = list(executor.map(lambda job: run_scenario(*job, args, pool), jobs))
     table = markdown(summaries)

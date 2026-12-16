@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import sys
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -15,11 +16,8 @@ MIN_AMPLITUDE_MM = 0.1  # smaller periodic components are left out of the motion
 MAX_COMPONENTS = 4
 JUMP_N = 10.0  # a force step this large between two samples is a bias step, not noise or contact
 PHYSICS_DT_S = 0.0005  # not observable in a log; the scenario default
-CONTACT_STATES = ("Insert", "Done")  # force steps here are contact, not sensor bias
 EXTRA_S = 10.0  # the run ends when the robot exits; room for a slower reproduction
-LIMITS = {"max_push_n": 136.0, "max_insert_time_s": 7.5, "max_final_position_error_mm": 0.5,
-          "max_final_side_load_n": 40.0, "max_misalignment_deg": 1.0, "max_tracking_rms_mm": 1.0,
-          "max_tracking_max_mm": 2.0}
+NOMINAL = runlog.ROOT / "scenarios" / "nominal.toml"  # its criteria are the cell's requirements
 
 
 def runs(flags):
@@ -121,14 +119,20 @@ def stale_windows(t, ages, interval, period):
     return [(t[a], t[b] + period, float(np.nanmax(ages[a:b + 1]) - nominal_max)) for a, b in runs(stale)]
 
 
-def bias_steps(wrenches, state):
-    """Force steps where no contact is expected, each closed by the opposite step; (start, end, force)."""
+def insert_start(records) -> float:
+    """Time (ns) of the first Insert command, infinite if none: the plug touches nothing before it."""
+    return next((r.log_time for r in records if r.channel == "/bus/command" and r.msg.status.state == "Insert"),
+                math.inf)
+
+
+def bias_steps(wrenches, insert):
+    """Force steps before Insert (no contact yet), each closed by the opposite step; (start, end, force)."""
     out, open_step = [], None
     for prev, cur in zip(wrenches, wrenches[1:]):
         d = np.array(cur.force) - np.array(prev.force)
         if np.linalg.norm(d) < JUMP_N:
             continue
-        if open_step is None and state(cur.stamp_ns) not in CONTACT_STATES:
+        if open_step is None and cur.stamp_ns < insert:
             open_step = (cur.stamp_ns / 1e9, d)
         elif open_step is not None and np.linalg.norm(d + open_step[1]) < 0.3 * np.linalg.norm(open_step[1]):
             out.append((open_step[0], cur.stamp_ns / 1e9, open_step[1]))
@@ -168,7 +172,7 @@ def find_faults(records, period):
             faults.append({"kind": "latency_spike", "start_s": start, "duration_s": end - start,
                            "sensor": "all" if also_in(other, start) else sensor, "delay_ms": round(delay * 1000)})
     wrenches = samples(frames, "wrench")[0]
-    for start, end, force in bias_steps(wrenches, check.state_lookup(records)):
+    for start, end, force in bias_steps(wrenches, insert_start(records)):
         faults.append({"kind": "ft_bias", "start_s": start, "duration_s": end - start, "force_n": force.tolist()})
     return sorted(faults, key=lambda f: (f["start_s"], f["kind"]))
 
@@ -207,7 +211,14 @@ def table(header, values) -> list[str]:
     return ["", header] + [f"{k} = {toml_value(v)}" for k, v in values.items()]
 
 
-def scenario_toml(path, name=None) -> str:
+def requirements() -> dict:
+    """The pass criteria of the nominal scenario, without its outcome."""
+    with open(NOMINAL, "rb") as f:
+        criteria = tomllib.load(f)["criteria"]
+    return {k: v for k, v in criteria.items() if k.startswith("max_")}
+
+
+def scenario_toml(path, name=None, rail_friction=None) -> str:
     """The scenario text for the run log at path; the name defaults to the log's folders."""
     records = [r for r in runlog.read(path) if r.channel in runlog.ROBOT_CHANNELS]
     frames = runlog.by_channel(records, "/bus/sensors")
@@ -217,8 +228,7 @@ def scenario_toml(path, name=None) -> str:
     t = np.array([s.stamp_ns / 1e9 for s in targets])
     quat = np.mean([s.quat_wxyz for s in targets], axis=0)
     quat = quat / np.linalg.norm(quat)
-    insert = next((r.log_time for r in records if r.channel == "/bus/command" and r.msg.status.state == "Insert"),
-                  math.inf)
+    insert = insert_start(records)
     free = np.array([s.stamp_ns < insert for s in targets])
     centre, motion, noise = fit_socket(t, np.array([s.position for s in targets]), check.z_axis(quat), free)
     faults = find_faults(records, period)
@@ -235,11 +245,14 @@ def scenario_toml(path, name=None) -> str:
                                 "rpy_deg": rpy_deg(quat)})
     for m in motion:
         lines += table("[[socket.motion]]", m)
+    if rail_friction is not None:
+        lines += table("[randomize]", {"rail_friction": [rail_friction, rail_friction]})
+        lines.append("# assumed: a log cannot show the rail friction")
     lines += table("[devices]", devices(records, period, noise, insert))
     for f in faults:
         lines += table("[[faults]]", f)
     lines += table("[criteria]", {"outcome": "safe_abort" if faults else "success", "expected_fault": expected,
-                                  **LIMITS})
+                                  **requirements()})
     return "\n".join(lines) + "\n"
 
 
@@ -247,8 +260,10 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path, help="run.mcap of the failed run")
     parser.add_argument("-o", "--out", type=Path, help="scenario file to write, named after it (default: print)")
+    parser.add_argument("--rail-friction", type=float,
+                        help="rail friction to assume, as a log cannot show it (default: the model's)")
     args = parser.parse_args(argv)
-    text = scenario_toml(args.run, args.out.stem if args.out else None)
+    text = scenario_toml(args.run, args.out.stem if args.out else None, args.rail_friction)
     if args.out:
         args.out.write_text(text, encoding="utf-8")
     else:

@@ -112,8 +112,18 @@ def test_force_steps_in_contact_are_not_bias(tmp_path):
     assert s["faults"] == [] and s["criteria"]["outcome"] == "success"
 
 
-def test_out_names_the_scenario(tmp_path):
+def test_out_names_the_scenario_and_friction_is_an_assumption(tmp_path):
     path, out = tmp_path / "run.mcap", tmp_path / "rail_jam.toml"
     synth.write_run(path, duration_s=2.0)
-    assert repro.main([str(path), "-o", str(out)]) == 0
-    assert tomllib.loads(out.read_text())["name"] == "rail_jam"
+    assert repro.main([str(path), "-o", str(out), "--rail-friction", "0.4"]) == 0
+    s = tomllib.loads(out.read_text())
+    assert s["name"] == "rail_jam" and s["randomize"] == {"rail_friction": [0.4, 0.4]}
+
+
+def test_criteria_are_the_nominal_requirements(scenario):
+    _, s, _ = scenario
+    with open(repro.NOMINAL, "rb") as f:
+        nominal = tomllib.load(f)["criteria"]
+    assert {k: v for k, v in s["criteria"].items() if k.startswith("max_")} == {
+        k: v for k, v in nominal.items() if k.startswith("max_")}
+    assert "max_final_side_load_n" in s["criteria"] and "max_seated_pull_n" in s["criteria"]
