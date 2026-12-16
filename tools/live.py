@@ -255,23 +255,11 @@ def find(model, names):
     return None
 
 
-def load_model(path: Path, width: int, height: int):
-    """The model with a sky and a light added when it has none, and an offscreen buffer big enough to render into."""
-    import mujoco
+def load_model(path: Path, width: int, height: int, preset: str = "full"):
+    """The model with the render-only look (tools/look.py) and an offscreen buffer big enough to render into."""
+    import look
 
-    spec = mujoco.MjSpec.from_file(str(path))
-    probe = spec.compile()
-    if not any(t == mujoco.mjtTexture.mjTEXTURE_SKYBOX for t in probe.tex_type):
-        spec.add_texture(name="live_sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
-                         builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT, rgb1=[0.96, 0.97, 0.99],
-                         rgb2=[0.72, 0.77, 0.84], width=256, height=256)
-    if probe.nlight == 0:
-        spec.worldbody.add_light(pos=[0.5, -1, 3], dir=[-0.2, 0.3, -1], diffuse=[0.6, 0.6, 0.6],
-                                 type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL)
-    model = spec.compile()
-    model.vis.global_.offwidth = max(model.vis.global_.offwidth, width)
-    model.vis.global_.offheight = max(model.vis.global_.offheight, height)
-    return model, mujoco.MjData(model)
+    return look.load(path, width, height, preset)
 
 
 def aim(camera, model, data, targets: dict, preset: str, adjust=(0.0, 0.0, 1.0)) -> None:
@@ -345,6 +333,8 @@ class Viewer:
         try:
             import mujoco
             from PIL import Image
+
+            import look
         except ImportError as e:
             self.fail(f"3D view off: {e.name} is not installed")
             return
@@ -359,8 +349,8 @@ class Viewer:
                 try:
                     if renderer is not None:
                         renderer.close()
-                    model, data = load_model(ROOT / hello["model"], self.width, self.height)
-                    renderer = mujoco.Renderer(model, self.height, self.width)
+                    model, data = load_model(ROOT / hello["model"], self.width, self.height, "live")
+                    renderer = look.renderer(model, self.height, self.width)
                     looks = targets(model, hello["model"])
                     loaded, self.error = hello.get("model"), None
                 except Exception as e:  # noqa: BLE001 - a broken view must not stop the dashboard
@@ -377,6 +367,8 @@ class Viewer:
                         data.qpos[:] = qpos
                     else:
                         self.fail(f"3D view frozen: qpos has {len(qpos)} values, {hello['model']} has nq = {model.nq}")
+                    flying = state.get("step") == "takeoff"
+                    look.spin(model, started * 20.0 if flying else 0.0, 1.0 if flying else 0.0)
                 mujoco.mj_kinematics(model, data)
                 aim(camera, model, data, looks, self.preset, self.adjust)
                 renderer.update_scene(data, camera=camera)

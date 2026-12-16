@@ -21,6 +21,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import live
+import look
 
 WIDTH, HEIGHT = 960, 544  # multiples of 16 for the MP4 encoder
 VIEW_W = 640
@@ -269,12 +270,13 @@ def render(log: Path, out: Path | None = None, fps: float = 10.0, speed: float =
     model, data = live.load_model(live.ROOT / hello["model"], VIEW_W, HEIGHT)
     looks = live.targets(model, hello["model"])
     main_cam, inset_cam = mujoco.MjvCamera(), mujoco.MjvCamera()
-    with mujoco.Renderer(model, HEIGHT, VIEW_W) as view, mujoco.Renderer(model, INSET_H, INSET_W) as close:
+    with look.renderer(model, HEIGHT, VIEW_W) as view, look.renderer(model, INSET_H, INSET_W) as close:
 
         def frame(t):
             state = at(states, times, t)
             if len(state.get("qpos", ())) == model.nq:
                 data.qpos[:] = state["qpos"]
+            look.spin(model, *look.rotors(states, times, t))
             mujoco.mj_kinematics(model, data)
             live.aim(main_cam, model, data, looks, "cell")
             view.update_scene(data, camera=main_cam)

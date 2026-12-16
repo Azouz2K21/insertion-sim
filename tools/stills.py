@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import mujoco  # noqa: E402
 import numpy as np  # noqa: E402
 
+import look  # noqa: E402
 import replay  # noqa: E402
 import runlog  # noqa: E402
 
@@ -28,7 +29,7 @@ class View:
         width, height = size
         camera = mujoco.MjvCamera()
         camera.lookat[:], camera.distance, camera.azimuth, camera.elevation = lookat, distance, azimuth, elevation
-        with mujoco.Renderer(model, height, width) as renderer:
+        with look.renderer(model, height, width) as renderer:
             renderer.update_scene(data, camera=camera)
             self.image = renderer.render()
             gl = renderer.scene.camera[0]
@@ -104,8 +105,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     truths = runlog.by_channel(runlog.read(args.run / "run.mcap"), "/truth")
     truth = min(truths, key=lambda m: abs(m.sim_time_ns / 1e9 - args.time))
-    model, data = replay.load_model()
-    model.vis.global_.offwidth, model.vis.global_.offheight = 1800, 1100
+    model, data = look.load(replay.MODEL, 1800, 1100)
     replay.pose(model, data, truth)
     args.out.mkdir(parents=True, exist_ok=True)
     cell_still(model, data, truth, args.out / "cell.png")
