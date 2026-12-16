@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="660" viewBox="0 0 1200 660" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9fb3c8"/></marker>
+    <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5ad19a"/></marker>
+    <linearGradient id="core" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d3352"/><stop offset="1" stop-color="#15263d"/></linearGradient>
+  </defs>
+  <rect width="1200" height="660" rx="18" fill="#0d1726"/>
+
+  <text x="600" y="44" text-anchor="middle" font-size="26" font-weight="700" fill="#e8eef6">A real-time simulation platform for robot control software</text>
+  <text x="600" y="72" text-anchor="middle" font-size="15" fill="#9fb3c8">Plug in your controller, your robot or your test. Run it against physics, sensors, timing and faults before it touches hardware.</text>
+
+  <!-- core simulator -->
+  <rect x="380" y="150" width="440" height="330" rx="14" fill="url(#core)" stroke="#4b79b8" stroke-width="2"/>
+  <text x="600" y="182" text-anchor="middle" font-size="19" font-weight="700" fill="#e8eef6">Simulator (Rust)</text>
+  <text x="600" y="203" text-anchor="middle" font-size="13" fill="#9fb3c8">owns time · one 2 ms cycle at a time, in lockstep</text>
+  <g font-size="13.5" fill="#dbe6f3">
+    <rect x="400" y="220" width="195" height="56" rx="8" fill="#22406a"/><text x="497" y="244" text-anchor="middle" font-weight="600">Physics</text><text x="497" y="263" text-anchor="middle" fill="#a9bdd4" font-size="12">MuJoCo, 0.25 ms steps</text>
+    <rect x="605" y="220" width="195" height="56" rx="8" fill="#22406a"/><text x="702" y="244" text-anchor="middle" font-weight="600">Device models</text><text x="702" y="263" text-anchor="middle" fill="#a9bdd4" font-size="12">drives, encoders, force sensor</text>
+    <rect x="400" y="286" width="195" height="56" rx="8" fill="#22406a"/><text x="497" y="310" text-anchor="middle" font-weight="600">Timing models</text><text x="497" y="329" text-anchor="middle" fill="#a9bdd4" font-size="12">sensor latency, delay, loss</text>
+    <rect x="605" y="286" width="195" height="56" rx="8" fill="#22406a"/><text x="702" y="310" text-anchor="middle" font-weight="600">Fault injection</text><text x="702" y="329" text-anchor="middle" fill="#a9bdd4" font-size="12">stuck joint, bias, dropout</text>
+    <rect x="400" y="352" width="400" height="56" rx="8" fill="#2b2a55" stroke="#8b7cf6" stroke-width="1.5"/><text x="600" y="376" text-anchor="middle" font-weight="600" fill="#e4defd">Two clocks</text><text x="600" y="395" text-anchor="middle" fill="#c4bbf5" font-size="12">fast for sweeps · paced to the wall clock for real deadlines</text>
+  </g>
+  <text x="600" y="440" text-anchor="middle" font-size="13" fill="#9fb3c8">same seed → same run, bit for bit</text>
+  <text x="600" y="462" text-anchor="middle" font-size="13" fill="#9fb3c8">every message logged with its time</text>
+
+  <!-- plug 1: controller -->
+  <rect x="40" y="215" width="270" height="200" rx="14" fill="#13281f" stroke="#5ad19a" stroke-width="2"/>
+  <circle cx="72" cy="248" r="17" fill="#5ad19a"/><text x="72" y="254" text-anchor="middle" font-size="17" font-weight="700" fill="#0d1726">1</text>
+  <text x="98" y="254" font-size="18" font-weight="700" fill="#e8f6ee">Your controller</text>
+  <g font-size="13.5" fill="#c9e8d8">
+    <text x="62" y="288">Any language, over gRPC:</text>
+    <text x="62" y="310" fill="#8fd9b4">the Rust robot, or the Python</text>
+    <text x="62" y="330" fill="#8fd9b4">example in about 100 lines</text>
+    <text x="62" y="358">Or Rust, through the HAL</text>
+    <text x="62" y="380">traits a real bus driver</text>
+    <text x="62" y="400">also implements</text>
+  </g>
+  <line x1="312" y1="290" x2="376" y2="290" stroke="#5ad19a" stroke-width="2.5" marker-end="url(#ahg)"/>
+  <line x1="376" y1="330" x2="312" y2="330" stroke="#5ad19a" stroke-width="2.5" marker-end="url(#ahg)"/>
+  <text x="344" y="281" text-anchor="middle" font-size="11.5" fill="#8fd9b4">Command</text>
+  <text x="344" y="350" text-anchor="middle" font-size="11.5" fill="#8fd9b4">SensorFrame</text>
+  <text x="344" y="368" text-anchor="middle" font-size="11.5" fill="#8fd9b4">every 2 ms</text>
+
+  <!-- plug 2: robot -->
+  <rect x="420" y="92" width="360" height="40" rx="10" fill="#2a2412" stroke="#f0b84b" stroke-width="2"/>
+  <circle cx="444" cy="112" r="13" fill="#f0b84b"/><text x="444" y="117" text-anchor="middle" font-size="14" font-weight="700" fill="#0d1726">2</text>
+  <text x="464" y="118" font-size="15" fill="#f6ead0"><tspan font-weight="700">Your robot</tspan>  ·  MJCF model + device parameters</text>
+  <line x1="600" y1="133" x2="600" y2="147" stroke="#f0b84b" stroke-width="2.5" marker-end="url(#ah)"/>
+
+  <!-- plug 3: scenario -->
+  <rect x="380" y="510" width="440" height="40" rx="10" fill="#2a1622" stroke="#ef6fa3" stroke-width="2"/>
+  <circle cx="404" cy="530" r="13" fill="#ef6fa3"/><text x="404" y="535" text-anchor="middle" font-size="14" font-weight="700" fill="#0d1726">3</text>
+  <text x="424" y="536" font-size="15" fill="#f8dde8"><tspan font-weight="700">Your test</tspan>  ·  scenario TOML: timing, faults, pass criteria</text>
+  <line x1="600" y1="508" x2="600" y2="484" stroke="#ef6fa3" stroke-width="2.5" marker-end="url(#ah)"/>
+
+  <!-- outputs -->
+  <rect x="890" y="215" width="270" height="200" rx="14" fill="#16202f" stroke="#9fb3c8" stroke-width="1.5"/>
+  <text x="912" y="250" font-size="18" font-weight="700" fill="#e8eef6">What you get</text>
+  <g font-size="13.5" fill="#c6d4e4">
+    <text x="912" y="282">• pass / fail against the criteria</text>
+    <text x="912" y="306">• a run log (MCAP) to replay</text>
+    <text x="912" y="330">• 2,000-run sweeps and reports</text>
+    <text x="912" y="354">• a determinism hash</text>
+    <text x="912" y="378">• deadline misses and response</text>
+    <text x="912" y="398">   times when paced</text>
+  </g>
+  <line x1="822" y1="315" x2="886" y2="315" stroke="#9fb3c8" stroke-width="2.5" marker-end="url(#ah)"/>
+
+  <!-- cells -->
+  <text x="600" y="590" text-anchor="middle" font-size="14" fill="#9fb3c8">Built on it, in this repo</text>
+  <rect x="300" y="602" width="290" height="38" rx="10" fill="#1a2536" stroke="#4b79b8"/>
+  <text x="445" y="626" text-anchor="middle" font-size="14" fill="#dbe6f3">Plug insertion · 6-joint arm</text>
+  <rect x="610" y="602" width="290" height="38" rx="10" fill="#1a2536" stroke="#4b79b8"/>
+  <text x="755" y="626" text-anchor="middle" font-size="14" fill="#dbe6f3">Needle insertion · moving tissue</text>
+</svg>
